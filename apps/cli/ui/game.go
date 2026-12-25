@@ -516,7 +516,8 @@ func resolveAITurns(state engine.State) (engine.State, []string) {
 	aiDecisionMaker := engine.NewAIDecisionMaker()
 	logs := []string{}
 
-	const maxAITurns = 10
+	// The next living player is at most one full turn order away
+	maxAITurns := len(state.TurnOrder)
 	for i := 0; i < maxAITurns; i++ {
 		if state.IsComplete {
 			break
@@ -527,12 +528,12 @@ func resolveAITurns(state engine.State) (engine.State, []string) {
 			break
 		}
 
+		// Pass over defeated characters; the action only moves the turn on
 		if currentChar.Stats.HP <= 0 {
 			resolution := engine.ApplyAction(state, engine.Action{
 				Kind:  "Defend",
 				Actor: currentChar.ID,
 			}, time.Now().UnixNano())
-			logs = append(logs, resolution.Logs...)
 			state = resolution.State
 			continue
 		}

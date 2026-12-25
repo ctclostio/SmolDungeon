@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -87,5 +88,35 @@ func TestEnterIgnoredWhileActionIsResolving(t *testing.T) {
 	m, _ = send(m, enterKey)
 	if _, cmd := send(m, enterKey); cmd == nil {
 		t.Error("input should work again on the next turn")
+	}
+}
+
+func TestDefeatedCharactersDoNotAct(t *testing.T) {
+	state := testState(testChar("Hero", true, 1000), testChar("Dead Goblin", false, 0), testChar("Goblin", false, 1000))
+	state.CurrentTurn = 1
+
+	next, logs := resolveAITurns(state)
+	if current := engine.GetCurrentCharacter(next); current == nil || current.Name != "Hero" {
+		t.Fatalf("expected Hero's turn, got %+v", current)
+	}
+	for _, line := range logs {
+		if strings.Contains(line, "Dead Goblin") {
+			t.Errorf("defeated character acted: %q", line)
+		}
+	}
+}
+
+func TestPlayerNeverControlsEnemies(t *testing.T) {
+	chars := []engine.Character{testChar("Hero", true, 1000)}
+	for i := 0; i < 12; i++ {
+		chars = append(chars, testChar(fmt.Sprintf("Goblin %d", i), false, 0))
+	}
+	chars[12].Stats.HP = 1000
+	state := testState(chars...)
+	state.CurrentTurn = 1
+
+	next, _ := resolveAITurns(state)
+	if current := engine.GetCurrentCharacter(next); current == nil || !current.IsPlayer {
+		t.Fatalf("player was handed the turn of %+v", current)
 	}
 }
