@@ -75,3 +75,34 @@ func TestGamePageEmbedsStateAsObject(t *testing.T) {
 		t.Error("character name breaks out of the script block")
 	}
 }
+
+const hiddenActionButtons = `<div id="action-buttons" style="display: none;">`
+
+func TestGamePageMarksUpCharactersForLiveUpdates(t *testing.T) {
+	html := renderTestGamePage(t, gamePageTestState())
+	for _, want := range []string{`data-character-id="hero"`, `data-character-id="goblin"`, `<span id="round">1</span>`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("game page is missing %s, which its script updates", want)
+		}
+	}
+	if strings.Contains(html, hiddenActionButtons) {
+		t.Error("action buttons are hidden on the player's turn")
+	}
+}
+
+func TestGamePageHidesActionButtonsWhenPlayerCannotAct(t *testing.T) {
+	enemyTurn := gamePageTestState()
+	enemyTurn.CurrentTurn = 1
+
+	won := gamePageTestState()
+	winner := "player"
+	won.IsComplete = true
+	won.Winner = &winner
+
+	for name, state := range map[string]State{"enemy turn": enemyTurn, "combat over": won} {
+		// Hidden rather than left out, so the script can show them later.
+		if !strings.Contains(renderTestGamePage(t, state), hiddenActionButtons) {
+			t.Errorf("%s: action buttons are not present and hidden", name)
+		}
+	}
+}
