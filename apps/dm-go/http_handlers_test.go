@@ -1,0 +1,100 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gofiber/fiber/v2"
+)
+
+// newTestApp wires the real routes to an in-memory store.
+func newTestApp(t *testing.T) *fiber.App {
+	t.Helper()
+
+	var err error
+	if templateEngine, err = NewTemplateEngine(); err != nil {
+		t.Fatalf("template engine: %v", err)
+	}
+	scenarioDir = "../../scenarios"
+	eventStore = NewMemoryEventStore()
+	stateManager = NewStateManager()
+	aiDecisionMaker = NewAIDecisionMaker()
+	llmClient = NewLLMClient(LLMConfig{APIKey: "test"})
+	dmAssistant = NewDMAssistant(llmClient)
+	initializeServices()
+
+	return setupFiberApp()
+}
+
+// send performs a request and returns the status code and body.
+func send(t *testing.T, app *fiber.App, method, path, contentType, body string) (int, string) {
+	t.Helper()
+
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	resp, err := app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("%s %s: read body: %v", method, path, err)
+	}
+	return resp.StatusCode, string(data)
+}
+
+func TestSessionSurvivesLaterRequests(t *testing.T) {
+	app := newTestApp(t)
+	const sessionID = "11111111-aaaa-bbbb-cccc-000000000001"
+	stateManager.SetState(sessionID, duelState())
+
+	if code, body := send(t, app, "POST", "/game/"+sessionID+"/action", "application/json", `{"action":"defend"}`); code != http.StatusOK {
+		t.Fatalf("action: status %d, body %s", code, body)
+	}
+	// A request with a different path must not disturb the stored session ID.
+	send(t, app, "GET", "/sessions/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "", "")
+
+	if code, _ := send(t, app, "GET", "/sessions/"+sessionID, "", ""); code != http.StatusOK {
+		t.Errorf("session lost after an unrelated request: status %d", code)
+	}
+	if _, ok := stateManager.GetAllStates()[sessionID]; !ok {
+		t.Errorf("stored session ID was corrupted")
+	}
+}
+
+// duelState is one player against two enemies, with the player to move.
+func duelState() State {
+	fighter := Character{
+		ID: "player", Name: "Fighter", IsPlayer: true,
+		Stats:   Stat{HP: 500, MaxHP: 500, Attack: 30, Defense: 4, Speed: 5},
+		Weapons: []Weapon{{ID: "sword", Name: "Sword", Damage: 8}, {ID: "bow", Name: "Bow", Damage: 6}},
+		Abilities: []Ability{
+			{ID: "smash", Name: "Smash", Cooldown: 3, Effect: "damage", Power: 5},
+			{ID: "rest", Name: "Rest", Cooldown: 3, Effect: "heal", Power: 5},
+		},
+		Items:            []Item{{ID: "bomb", Name: "Smoke Bomb"}, {ID: "potion", Name: "Health Potion"}},
+		AbilityCooldowns: map[string]int{},
+	}
+	first := Character{ID: "first", Name: "Warrior", Stats: Stat{HP: 200, MaxHP: 200}, AbilityCooldowns: map[string]int{}}
+	second := Character{ID: "second", Name: "Archer", Stats: Stat{HP: 200, MaxHP: 200}, AbilityCooldowns: map[string]int{}}
+
+	return State{
+		Round:      1,
+		Characters: []Character{fighter, first, second},
+		TurnOrder:  []ID{"player", "first", "second"},
+	}
+}
+
+func decode(t *testing.T, body string, v interface{}) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(body), v); err != nil {
+		t.Fatalf("invalid JSON %q: %v", body, err)
+	}
+}

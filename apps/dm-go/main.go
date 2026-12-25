@@ -170,6 +170,9 @@ func loadActiveSessions() {
 func setupFiberApp() *fiber.App {
 	app := fiber.New(fiber.Config{
 		ErrorHandler: middleware.ErrorHandler,
+		// Session IDs from the URL are kept as map keys after the request ends,
+		// so they must not point into Fiber's reused request buffers.
+		Immutable: true,
 	})
 
 	// Middleware

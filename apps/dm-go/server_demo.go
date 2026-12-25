@@ -47,6 +47,7 @@ func DemoServer() {
 
 	// Setup Fiber app
 	app := fiber.New(fiber.Config{
+		Immutable: true, // see setupFiberApp
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
 			log.Printf("Error: %v", err)
 			return c.Status(500).JSON(fiber.Map{
