@@ -153,3 +153,56 @@ func TestStartingUnknownScenario(t *testing.T) {
 		t.Errorf("%d sessions created, want 1", n)
 	}
 }
+
+func TestGameActionUsesRequestedChoices(t *testing.T) {
+	app := newTestApp(t)
+	act := func(body string) (int, State, string) {
+		stateManager.SetState("choices", duelState())
+		code, resp := send(t, app, "POST", "/game/choices/action", "application/json", body)
+		var result struct {
+			State State    `json:"state"`
+			Logs  []string `json:"logs"`
+		}
+		decode(t, resp, &result)
+		return code, result.State, strings.Join(result.Logs, "\n")
+	}
+
+	// Attack 30 against defense 0 always hits
+	_, state, logs := act(`{"action":"attack","target":"second","weapon":"bow"}`)
+	if hp := GetCharacterByID(state, "first").Stats.HP; hp != 200 {
+		t.Errorf("attack on second damaged first (HP %d)", hp)
+	}
+	if hp := GetCharacterByID(state, "second").Stats.HP; hp >= 200 {
+		t.Errorf("attack did not damage the requested target")
+	}
+	if !strings.Contains(logs, "with Bow") {
+		t.Errorf("attack did not use the requested weapon: %s", logs)
+	}
+
+	_, state, _ = act(`{"action":"ability","ability":"smash","target":"second"}`)
+	if hp := GetCharacterByID(state, "second").Stats.HP; hp >= 200 {
+		t.Errorf("ability did not damage the requested target")
+	}
+	if _, _, logs = act(`{"action":"ability","ability":"rest"}`); !strings.Contains(logs, "uses Rest") {
+		t.Errorf("requested ability was not used: %s", logs)
+	}
+	if _, _, logs = act(`{"action":"item","item":"potion"}`); !strings.Contains(logs, "uses Health Potion") {
+		t.Errorf("requested item was not used: %s", logs)
+	}
+
+	for _, body := range []string{
+		`{"action":"attack","target":"nobody"}`,
+		`{"action":"attack","weapon":"axe"}`,
+		`{"action":"ability","ability":"fly"}`,
+		`{"action":"item","item":"rope"}`,
+	} {
+		if code, _, _ := act(body); code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", body, code)
+		}
+	}
+
+	// Without choices the server still picks for the player
+	if code, state, _ := act(`{"action":"attack"}`); code != http.StatusOK || GetCharacterByID(state, "first").Stats.HP >= 200 {
+		t.Errorf("default attack: status %d, first enemy not hit", code)
+	}
+}

@@ -126,9 +126,29 @@ func handleGameAction(c *fiber.Ctx) error {
 	}
 
 	// Create action based on request
-	action := createActionFromHTTP(req.Action, currentChar, state)
+	actor := *currentChar
+	if req.Ability != "" {
+		// Build the action for the requested ability only, as its effect
+		// decides whether there is a target
+		actor.Abilities = nil
+		if ability := findCharacterAbility(currentChar, ID(req.Ability)); ability != nil {
+			actor.Abilities = []Ability{*ability}
+		}
+	}
+	action := createActionFromHTTP(req.Action, &actor, state)
 	if action.Kind == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "Unknown action"})
+	}
+
+	// Explicit choices replace the automatic ones and are validated below
+	if req.Target != "" && (action.Kind == "Attack" || action.Kind == "Ability") {
+		action.Target = ID(req.Target)
+	}
+	if req.Weapon != "" && action.Kind == "Attack" {
+		action.Weapon = ID(req.Weapon)
+	}
+	if req.Item != "" && action.Kind == "UseItem" {
+		action.Item = ID(req.Item)
 	}
 	if err := validatePlayerAction(state, action); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid action: " + err.Error()})
