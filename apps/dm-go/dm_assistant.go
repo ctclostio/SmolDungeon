@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"regexp"
 	"strings"
 
 	openai "github.com/sashabaranov/go-openai"
 )
+
+// elfPattern matches "elf" as a whole word, so "yourself" or "itself" don't count
+var elfPattern = regexp.MustCompile(`\bel(f|ves)\b`)
 
 // DMAssistant provides AI-powered DM assistance for character creation and gameplay
 type DMAssistant struct {
@@ -248,10 +252,10 @@ func (dm *DMAssistant) extractSuggestions(message string, context string) []stri
 		if strings.Contains(lowerMsg, "human") {
 			suggestions = append(suggestions, "Choose Human")
 		}
-		if strings.Contains(lowerMsg, "elf") {
+		if elfPattern.MatchString(lowerMsg) {
 			suggestions = append(suggestions, "Choose Elf")
 		}
-		if strings.Contains(lowerMsg, "dwarf") {
+		if strings.Contains(lowerMsg, "dwarf") || strings.Contains(lowerMsg, "dwarves") {
 			suggestions = append(suggestions, "Choose Dwarf")
 		}
 		if strings.Contains(lowerMsg, "halfling") {
