@@ -126,7 +126,7 @@ func TestRNGDistribution(t *testing.T) {
 
 	for value, count := range rolls {
 		if count < minExpected || count > maxExpected {
-			t.Logf("Warning: D20 value %d appeared %d times (expected ~%d)", value, count, totalRolls/20)
+			t.Errorf("D20 value %d appeared %d times (expected ~%d)", value, count, totalRolls/20)
 		}
 	}
 }

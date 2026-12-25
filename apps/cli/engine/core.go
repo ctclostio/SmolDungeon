@@ -13,7 +13,6 @@ const (
 	AttackDC            = 10 // Difficulty class for attack rolls (target defense + this)
 	FleeDC              = 15 // Difficulty class for flee attempts
 	DefenseBonus        = 2  // Temporary defense bonus from Defend action
-	BaseDefenseMax      = 5  // Maximum base defense before bonus is removed
 	MinDamage           = 1  // Minimum damage dealt on successful hit
 	AttackDamageDiv     = 2  // Divisor for attack stat when calculating damage
 	DefaultFistDamage   = 1  // Damage for unarmed/default attacks
@@ -286,7 +285,9 @@ func handleDefend(state *State, action Action, rng *SeededRNG, events []Event, l
 		return Resolution{Events: events, State: *state, Logs: append(logs, "Invalid defend action")}
 	}
 
+	// The bonus lasts until the character's next turn (see advanceTurn)
 	character.Stats.Defense += DefenseBonus
+	character.DefendBonus += DefenseBonus
 	logs = append(logs, fmt.Sprintf("%s takes a defensive stance!", character.Name))
 
 	updatedState := advanceTurn(*state)
@@ -361,16 +362,26 @@ func handleAbility(state *State, action Action, rng *SeededRNG, events []Event, 
 			}
 		}
 	case "heal":
+		// Heals the caster unless a living ally is targeted
+		target := character
+		if ally := GetCharacterByID(*state, action.Target); ally != nil && ally.IsPlayer == character.IsPlayer && ally.Stats.HP > 0 {
+			target = ally
+		}
+
 		healAmount := ability.Power + rng.RollD6()
-		character.Stats.HP = int(math.Min(float64(character.Stats.MaxHP), float64(character.Stats.HP+healAmount)))
+		target.Stats.HP = int(math.Min(float64(target.Stats.MaxHP), float64(target.Stats.HP+healAmount)))
 
 		events = append(events, Event{
 			Type:   "heal",
-			Target: character.ID,
+			Target: target.ID,
 			Amount: healAmount,
 		})
 
-		logs = append(logs, fmt.Sprintf("%s uses %s and heals for %d HP!", character.Name, ability.Name, healAmount))
+		if target.ID == character.ID {
+			logs = append(logs, fmt.Sprintf("%s uses %s and heals for %d HP!", character.Name, ability.Name, healAmount))
+		} else {
+			logs = append(logs, fmt.Sprintf("%s uses %s and heals %s for %d HP!", character.Name, ability.Name, target.Name, healAmount))
+		}
 	}
 
 	updatedState := advanceTurn(*state)
@@ -384,18 +395,19 @@ func handleUseItem(state *State, action Action, rng *SeededRNG, events []Event, 
 		return Resolution{Events: events, State: *state, Logs: append(logs, "Invalid item action")}
 	}
 
-	// Find and remove item
+	// Find and remove item. Keep a copy: removing it shifts the later items down
+	// over its slot.
 	itemIndex := -1
-	var item *Item
+	var item Item
 	for i := range character.Items {
 		if character.Items[i].ID == action.Item {
 			itemIndex = i
-			item = &character.Items[i]
+			item = character.Items[i]
 			break
 		}
 	}
 
-	if itemIndex == -1 || item == nil {
+	if itemIndex == -1 {
 		return Resolution{Events: events, State: *state, Logs: append(logs, "Item not found")}
 	}
 
@@ -471,11 +483,6 @@ func advanceTurn(state State) State {
 				char.AbilityCooldowns[abilityID] = cooldown - 1
 			}
 		}
-
-		// Reset defense bonus if it was increased
-		if char.Stats.Defense > BaseDefenseMax {
-			char.Stats.Defense = int(math.Max(0, float64(char.Stats.Defense-DefenseBonus)))
-		}
 	}
 
 	// Check for combat end
@@ -505,6 +512,12 @@ func advanceTurn(state State) State {
 		if updatedState.CurrentTurn == 0 {
 			updatedState.Round++
 		}
+
+		// A defensive stance ends when the character's next turn starts
+		if next := GetCurrentCharacter(updatedState); next != nil {
+			next.Stats.Defense -= next.DefendBonus
+			next.DefendBonus = 0
+		}
 	}
 
 	return updatedState
@@ -522,6 +535,8 @@ func deepCopyState(state State) State {
 			Stats:    char.Stats, // Stat is a simple struct, value copy is fine
 			Position: char.Position,
 			IsPlayer: char.IsPlayer,
+
+			DefendBonus: char.DefendBonus,
 		}
 
 		// Deep copy weapons

@@ -1,58 +1,62 @@
 #!/bin/bash
+# End-to-end check of abilities and cooldowns against a running server.
+# Usage: bash comprehensive_ability_test.sh   (BASE_URL defaults to http://localhost:3000)
+BASE_URL="${BASE_URL:-http://localhost:3000}"
+
+fail() {
+  echo "   ❌ $1"
+  [ -n "$2" ] && echo "   Response: $2"
+  exit 1
+}
+
+# id_of <json> <name>: id of the character or ability with that name
+id_of() {
+  echo "$1" | grep -o "\"id\":\"[^\"]*\",\"name\":\"$2\"" | head -1 | cut -d'"' -f4
+}
+
+# use_ability <ability id> [target id]
+use_ability() {
+  curl -s -X POST "$BASE_URL/tools/apply_action" \
+    -H "Content-Type: application/json" \
+    -d "{\"sessionId\":\"$SESSION_ID\",\"action\":{\"kind\":\"Ability\",\"actor\":\"$PLAYER_ID\",\"target\":\"$2\",\"ability\":\"$1\"}}"
+}
+
 echo "=== COMPREHENSIVE ABILITY SYSTEM TEST ==="
 echo ""
 
-# Create new session
+# The server plays any opening enemy turns, so the session starts on the player's turn
 echo "1. Creating new game session..."
-SESSION_RESPONSE=$(curl -s -X POST http://localhost:3000/sessions \
+STATE=$(curl -s -X POST "$BASE_URL/sessions" \
   -H "Content-Type: application/json" \
-  -d '{"scenario":"goblin-ambush"}')
-SESSION_ID=$(echo $SESSION_RESPONSE | grep -o '"sessionId":"[^"]*"' | cut -d'"' -f4)
-echo "   Session ID: $SESSION_ID"
+  -d '{"scenarioName":"goblin-ambush"}') || fail "No server at $BASE_URL"
+SESSION_ID=$(echo "$STATE" | grep -o '"sessionId":"[^"]*"' | cut -d'"' -f4)
+PLAYER_ID=$(id_of "$STATE" "Fighter")
+ENEMY_ID=$(id_of "$STATE" "Goblin Warrior")
+HEAL_ID=$(id_of "$STATE" "Second Wind")
+DAMAGE_ID=$(id_of "$STATE" "Power Attack")
+if [ -z "$SESSION_ID" ] || [ -z "$PLAYER_ID" ] || [ -z "$ENEMY_ID" ] || [ -z "$HEAL_ID" ] || [ -z "$DAMAGE_ID" ]; then
+  fail "Could not create a goblin-ambush session" "$STATE"
+fi
+echo "   ✅ Session ID: $SESSION_ID"
 echo ""
 
-# Get initial state
-echo "2. Getting initial game state..."
-STATE=$(curl -s http://localhost:3000/sessions/$SESSION_ID/state)
-PLAYER_ID=$(echo $STATE | grep -o '"id":"[^"]*","name":"[^"]*","stats".*"isPlayer":true' | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
-ENEMY_ID=$(echo $STATE | grep -o '"id":"[^"]*","name":"[^"]*","stats".*"isPlayer":false' | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
-echo "   Player ID: $PLAYER_ID"
-echo "   Enemy ID: $ENEMY_ID"
+echo "2. Using Second Wind (first use should work)..."
+RESULT=$(use_ability "$HEAL_ID")
+echo "$RESULT" | grep -q "Fighter uses Second Wind" || fail "Ability was not used" "$RESULT"
+echo "   ✅ Ability used"
 echo ""
 
-# Make enemy defend to get to player turn
-echo "3. Enemy defends (advancing to player turn)..."
-curl -s -X POST http://localhost:3000/tools/apply_action \
-  -H "Content-Type: application/json" \
-  -d "{\"sessionId\":\"$SESSION_ID\",\"action\":{\"kind\":\"Defend\",\"actor\":\"$ENEMY_ID\"}}" > /dev/null
-echo "   ✅ Turn advanced"
+echo "3. Using Second Wind again (should be on cooldown)..."
+RESULT=$(use_ability "$HEAL_ID")
+echo "$RESULT" | grep -q "Fighter uses Second Wind" && fail "Ability was used while on cooldown" "$RESULT"
+echo "$RESULT" | grep -q "on cooldown" || fail "Expected a cooldown message" "$RESULT"
+echo "   ✅ Cooldown prevented use"
 echo ""
 
-# Get state and extract ability ID
-STATE=$(curl -s http://localhost:3000/sessions/$SESSION_ID/state)
-ABILITY_ID=$(echo $STATE | grep -o '"abilities":\[{"id":"[^"]*"' | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
-echo "4. Found player ability ID: $ABILITY_ID"
-echo ""
-
-# Use ability first time
-echo "5. Using ability (FIRST USE - should work)..."
-RESULT=$(curl -s -X POST http://localhost:3000/tools/apply_action \
-  -H "Content-Type: application/json" \
-  -d "{\"sessionId\":\"$SESSION_ID\",\"action\":{\"kind\":\"Ability\",\"actor\":\"$PLAYER_ID\",\"target\":\"$ENEMY_ID\",\"ability\":\"$ABILITY_ID\"}}")
-echo "   Events: $(echo $RESULT | grep -o '"type":"ability_used"')"
-echo "   ✅ Ability used successfully!"
-echo ""
-
-# Try to use ability again (should fail - on cooldown)
-echo "6. Trying to use ability again (should be on cooldown)..."
-RESULT=$(curl -s -X POST http://localhost:3000/tools/apply_action \
-  -H "Content-Type: application/json" \
-  -d "{\"sessionId\":\"$SESSION_ID\",\"action\":{\"kind\":\"Ability\",\"actor\":\"$PLAYER_ID\",\"target\":\"$ENEMY_ID\",\"ability\":\"$ABILITY_ID\"}}")
-echo "   Logs: $(echo $RESULT | grep -o '"logs":\["[^"]*cooldown[^"]*"\]')"
-echo "   ✅ Cooldown correctly preventing use!"
+echo "4. Using Power Attack on the Goblin Warrior..."
+RESULT=$(use_ability "$DAMAGE_ID" "$ENEMY_ID")
+echo "$RESULT" | grep -q "Fighter uses Power Attack on Goblin Warrior" || fail "Damage ability was not used" "$RESULT"
+echo "   ✅ Damage ability used"
 echo ""
 
 echo "=== ALL TESTS PASSED! ==="
-echo "✅ Ability system is working correctly"
-echo "✅ Cooldowns are properly tracked"
-echo "✅ Server remained stable (no crashes)"
