@@ -500,3 +500,45 @@ func TestItemUsageAdvancesTurn(t *testing.T) {
 		t.Error("Turn should advance after using item")
 	}
 }
+
+// TestItemFollowedByAnother verifies the used item, not the one after it in the
+// inventory, decides the effect and the item_used event
+func TestItemFollowedByAnother(t *testing.T) {
+	potion := Item{ID: "potion", Name: "Health Potion", Type: "consumable", Effect: "heal 20 HP"}
+	vial := Item{ID: "vial", Name: "Poison Vial", Type: "consumable", Effect: "coat weapon with poison"}
+
+	tests := []struct {
+		name     string
+		items    []Item
+		wantHeal bool
+	}{
+		{"potion before other item", []Item{potion, vial}, true},
+		{"other item before potion", []Item{vial, potion}, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			player := createTestCharacter(true, "Player")
+			player.Stats.HP = 1
+			player.Items = tt.items
+			enemy := createTestCharacter(false, "Enemy")
+			state := CreateInitialState([]Character{player}, []Character{enemy}, 12345)
+
+			used, kept := tt.items[0].ID, tt.items[1].ID
+			resolution := ApplyAction(state, Action{Kind: "UseItem", Actor: player.ID, Item: used}, 12345)
+
+			for _, event := range resolution.Events {
+				if event.Type == "item_used" && event.Item != used {
+					t.Errorf("Expected item_used for %s, got %s", used, event.Item)
+				}
+			}
+			user := GetCharacterByID(resolution.State, player.ID)
+			if healed := user.Stats.HP > 1; healed != tt.wantHeal {
+				t.Errorf("Expected healed=%v, HP is %d", tt.wantHeal, user.Stats.HP)
+			}
+			if len(user.Items) != 1 || user.Items[0].ID != kept {
+				t.Errorf("Expected only %s left, got %v", kept, user.Items)
+			}
+		})
+	}
+}

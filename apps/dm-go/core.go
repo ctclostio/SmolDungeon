@@ -384,18 +384,19 @@ func handleUseItem(state *State, action Action, rng *SeededRNG, events []Event, 
 		return Resolution{Events: events, State: *state, Logs: append(logs, "Invalid item action")}
 	}
 
-	// Find and remove item
+	// Find and remove item. Keep a copy: removing it shifts the later items down
+	// over its slot.
 	itemIndex := -1
-	var item *Item
+	var item Item
 	for i := range character.Items {
 		if character.Items[i].ID == action.Item {
 			itemIndex = i
-			item = &character.Items[i]
+			item = character.Items[i]
 			break
 		}
 	}
 
-	if itemIndex == -1 || item == nil {
+	if itemIndex == -1 {
 		return Resolution{Events: events, State: *state, Logs: append(logs, "Item not found")}
 	}
 
