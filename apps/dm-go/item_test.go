@@ -458,7 +458,7 @@ func TestNonPotionItem(t *testing.T) {
 
 	// HP should be unchanged
 	if user.Stats.HP != initialHP {
-		t.Logf("HP changed from %d to %d (non-potion has no effect)", initialHP, user.Stats.HP)
+		t.Errorf("Non-potion should not change HP, went from %d to %d", initialHP, user.Stats.HP)
 	}
 }
 

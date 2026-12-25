@@ -4,34 +4,36 @@ import (
 	"testing"
 )
 
-// TestAttackDamageCalculation verifies damage calculations are correct
+// TestAttackDamageCalculation verifies damage calculations are correct.
+// Damage is weapon + attack/2 + d6 - defense, and an attack hits when
+// d20 + attack >= defense + 10.
 func TestAttackDamageCalculation(t *testing.T) {
 	tests := []struct {
 		name           string
 		attackerAttack int
 		weaponDamage   int
 		targetDefense  int
-		seed           int64
-		expectHit      bool
-		checkMinDamage bool
+		minDamage      int
+		maxDamage      int
+		canMiss        bool
 	}{
 		{
-			name:           "High attack vs low defense - should hit",
+			name:           "High attack vs low defense - always hits",
 			attackerAttack: 15,
 			weaponDamage:   6,
 			targetDefense:  3,
-			seed:           12345, // Known seed that produces hit
-			expectHit:      true,
-			checkMinDamage: true,
+			minDamage:      11, // 6 + 7 + 1 - 3
+			maxDamage:      16, // 6 + 7 + 6 - 3
+			canMiss:        false,
 		},
 		{
 			name:           "Normal attack values",
 			attackerAttack: 8,
 			weaponDamage:   4,
 			targetDefense:  5,
-			seed:           12345,
-			expectHit:      false, // May hit or miss with random roll
-			checkMinDamage: true,
+			minDamage:      4, // 4 + 4 + 1 - 5
+			maxDamage:      9, // 4 + 4 + 6 - 5
+			canMiss:        true,
 		},
 	}
 
@@ -44,7 +46,7 @@ func TestAttackDamageCalculation(t *testing.T) {
 			enemy := createTestCharacter(false, "Target")
 			enemy.Stats.Defense = tt.targetDefense
 
-			state := CreateInitialState([]Character{player}, []Character{enemy}, tt.seed)
+			state := CreateInitialState([]Character{player}, []Character{enemy}, 12345)
 
 			action := Action{
 				Kind:     "Attack",
@@ -53,44 +55,40 @@ func TestAttackDamageCalculation(t *testing.T) {
 				Weapon:   player.Weapons[0].ID,
 			}
 
-			resolution := ApplyAction(state, action, tt.seed)
+			hits, misses := 0, 0
+			for seed := int64(1); seed <= 200; seed++ {
+				resolution := ApplyAction(state, action, seed)
 
-			// Check for damage event
-			var damageEvent *Event
-			for i := range resolution.Events {
-				if resolution.Events[i].Type == "damage" {
-					damageEvent = &resolution.Events[i]
-					break
-				}
-			}
-
-			if tt.expectHit {
-				if damageEvent == nil {
-					t.Error("Expected damage event from successful hit")
-				} else {
-					if tt.checkMinDamage && damageEvent.Amount < MinDamage {
-						t.Errorf("Damage %d is less than minimum %d", damageEvent.Amount, MinDamage)
-					}
-					if damageEvent.Amount < 0 {
-						t.Errorf("Damage cannot be negative: %d", damageEvent.Amount)
+				damage := 0
+				for _, event := range resolution.Events {
+					if event.Type == "damage" {
+						damage = event.Amount
 					}
 				}
-			} else {
-				// Don't require hit, just log what happened
-				if damageEvent != nil {
-					t.Logf("Attack hit for %d damage", damageEvent.Amount)
-				} else {
-					t.Logf("Attack missed")
+
+				target := GetCharacterByID(resolution.State, enemy.ID)
+				if target.Stats.HP != enemy.Stats.HP-damage {
+					t.Errorf("Seed %d: HP went from %d to %d for %d damage", seed, enemy.Stats.HP, target.Stats.HP, damage)
+				}
+
+				if damage == 0 {
+					misses++
+					continue
+				}
+				hits++
+				if damage < tt.minDamage || damage > tt.maxDamage {
+					t.Errorf("Seed %d: damage %d outside %d-%d", seed, damage, tt.minDamage, tt.maxDamage)
 				}
 			}
 
-			// Verify target HP is valid
-			target := GetCharacterByID(resolution.State, enemy.ID)
-			if target.Stats.HP < 0 {
-				t.Errorf("Target HP cannot be negative: %d", target.Stats.HP)
+			if hits == 0 {
+				t.Error("Expected at least one hit")
 			}
-			if target.Stats.HP > target.Stats.MaxHP {
-				t.Errorf("Target HP %d exceeds MaxHP %d", target.Stats.HP, target.Stats.MaxHP)
+			if tt.canMiss && misses == 0 {
+				t.Error("Expected at least one miss")
+			}
+			if !tt.canMiss && misses > 0 {
+				t.Errorf("Attack that always beats the DC missed %d times", misses)
 			}
 		})
 	}
@@ -127,15 +125,13 @@ func TestAttackMiss(t *testing.T) {
 		}
 	}
 
-	// With very low attack vs very high defense, should miss most of the time
-	target := GetCharacterByID(resolution.State, enemy.ID)
+	// d20 (max 20) + 1 can never reach defense 20 + 10
 	if hasDamageEvent {
-		t.Logf("Attack hit (rare but possible with d20 rolls): damage dealt")
-	} else {
-		// Verify HP unchanged
-		if target.Stats.HP != initialHP {
-			t.Errorf("HP changed on miss: was %d, now %d", initialHP, target.Stats.HP)
-		}
+		t.Error("Attack that cannot reach the DC should miss")
+	}
+	target := GetCharacterByID(resolution.State, enemy.ID)
+	if target.Stats.HP != initialHP {
+		t.Errorf("HP changed on miss: was %d, now %d", initialHP, target.Stats.HP)
 	}
 }
 
@@ -170,15 +166,13 @@ func TestDeathDetection(t *testing.T) {
 	}
 
 	target := GetCharacterByID(resolution.State, enemy.ID)
-	if target.Stats.HP == 0 {
-		if !hasDeathEvent {
-			t.Error("Character died but no death event was recorded")
-		}
+	if !hasDeathEvent {
+		t.Error("Character died but no death event was recorded")
 	}
 
 	// Verify HP is exactly 0, not negative
-	if target.Stats.HP < 0 {
-		t.Errorf("HP should not be negative on death: %d", target.Stats.HP)
+	if target.Stats.HP != 0 {
+		t.Errorf("HP should be 0 on death, got %d", target.Stats.HP)
 	}
 }
 
@@ -425,11 +419,11 @@ func TestWeaponNotFound(t *testing.T) {
 // TestMinimumDamage verifies minimum damage is always applied
 func TestMinimumDamage(t *testing.T) {
 	player := createTestCharacter(true, "Player")
-	player.Stats.Attack = 1 // Very low attack
+	player.Stats.Attack = 2      // Low attack: hits on a roll of 18 or more
 	player.Weapons[0].Damage = 1 // Weak weapon
 
 	enemy := createTestCharacter(false, "Enemy")
-	enemy.Stats.Defense = 50 // Very high defense
+	enemy.Stats.Defense = 10 // Absorbs the whole hit: 1 + 1 + d6 - 10 < 1
 
 	state := CreateInitialState([]Character{player}, []Character{enemy}, 12345)
 
@@ -440,25 +434,23 @@ func TestMinimumDamage(t *testing.T) {
 		Weapon:   player.Weapons[0].ID,
 	}
 
-	// Try multiple seeds to find one that hits
-	for seed := int64(1); seed < 100; seed++ {
+	hits := 0
+	for seed := int64(1); seed <= 100; seed++ {
 		resolution := ApplyAction(state, action, seed)
 
-		// Check for damage event
 		for _, event := range resolution.Events {
 			if event.Type == "damage" {
-				if event.Amount < MinDamage {
-					t.Errorf("Damage %d is less than minimum %d", event.Amount, MinDamage)
-				}
-				if event.Amount > 0 {
-					t.Logf("Found hit with seed %d, damage: %d (meets minimum)", seed, event.Amount)
-					return // Test passed
+				hits++
+				if event.Amount != MinDamage {
+					t.Errorf("Seed %d: expected minimum damage %d, got %d", seed, MinDamage, event.Amount)
 				}
 			}
 		}
 	}
 
-	t.Log("Note: No hits found in 100 seeds (very high defense makes hits rare)")
+	if hits == 0 {
+		t.Error("No hits in 100 seeds, minimum damage was never checked")
+	}
 }
 
 // TestCharacterMapLookup verifies O(1) character lookup works
