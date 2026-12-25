@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -118,5 +120,28 @@ func TestPlayerNeverControlsEnemies(t *testing.T) {
 	next, _ := resolveAITurns(state)
 	if current := engine.GetCurrentCharacter(next); current == nil || !current.IsPlayer {
 		t.Fatalf("player was handed the turn of %+v", current)
+	}
+}
+
+func TestSaveErrorsAreShownAndCleared(t *testing.T) {
+	// A file where the save directory should be makes every save fail
+	blocked := filepath.Join(t.TempDir(), "saves")
+	if err := os.WriteFile(blocked, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	state := testState(testChar("Hero", true, 1000), testChar("Goblin", false, 1000))
+	m := NewGameModel(state, "test", blocked, true)
+
+	m, _ = send(m, actionResultMsg{state: state})
+	if !strings.Contains(m.View(), "save failed") {
+		t.Error("failed auto-save was not reported")
+	}
+
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = send(m, saveKey)
+	if strings.Contains(m.View(), "save failed") {
+		t.Error("error is still shown after a successful save")
 	}
 }

@@ -61,6 +61,8 @@ func (m GameModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		m.err = nil // Errors stay visible until the next key press
+
 		if m.state.IsComplete {
 			// Only the game over screen is left; wait until it is dismissed
 			switch msg.String() {
@@ -142,7 +144,9 @@ func (m GameModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Auto-save after each turn, including the final state
 		if m.autoSave {
 			saveName := saves.AutoSaveName(m.scenarioName)
-			saves.SaveGame(m.saveDir, saveName, m.scenarioName, m.state, m.logs)
+			if err := saves.SaveGame(m.saveDir, saveName, m.scenarioName, m.state, m.logs); err != nil {
+				m.err = fmt.Errorf("auto-save failed: %w", err)
+			}
 		}
 		return m, nil
 
@@ -280,7 +284,6 @@ func (m GameModel) View() string {
 	if m.err != nil {
 		b.WriteString("\n")
 		b.WriteString(ErrorMessageStyle.Render(fmt.Sprintf("Error: %v", m.err)))
-		m.err = nil // Clear error after displaying
 	}
 
 	// Help
