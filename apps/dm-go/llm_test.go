@@ -145,3 +145,19 @@ func TestZeroTemperatureIsSent(t *testing.T) {
 		}
 	}
 }
+
+func TestDMAssistantEmptyReplyFallsBack(t *testing.T) {
+	server := newLLMServer(t, replyWith(""))
+	dm := NewDMAssistant(NewLLMClient(LLMConfig{BaseURL: server.URL, APIKey: "test"}))
+
+	if resp, err := dm.ChatWithDM(DMChatRequest{}); err == nil {
+		t.Errorf("chat: empty reply reported as success: %+v", resp)
+	}
+	if resp, err := dm.SuggestCharacterBuild("sneaky"); err == nil {
+		t.Errorf("build: empty reply reported as success: %+v", resp)
+	}
+	backstory, err := dm.GenerateCharacterBackstory("Tess", &dm.races[0], &dm.classes[0])
+	if err != nil || backstory == "" {
+		t.Errorf("backstory: got %q, %v", backstory, err)
+	}
+}

@@ -74,7 +74,7 @@ func (dm *DMAssistant) ChatWithDM(req DMChatRequest) (DMChatResponse, error) {
 		}, err
 	}
 
-	if len(resp.Choices) == 0 {
+	if len(resp.Choices) == 0 || strings.TrimSpace(resp.Choices[0].Message.Content) == "" {
 		return DMChatResponse{
 			Message: "The DM seems distracted. Please try again.",
 		}, fmt.Errorf("no response from LLM")
@@ -133,7 +133,7 @@ Keep it engaging and suitable for a fantasy adventure.`,
 		return fmt.Sprintf("%s is a %s %s seeking adventure and glory.", name, race.Name, class.Name), nil
 	}
 
-	if len(resp.Choices) == 0 {
+	if len(resp.Choices) == 0 || strings.TrimSpace(resp.Choices[0].Message.Content) == "" {
 		return fmt.Sprintf("%s is a %s %s seeking adventure and glory.", name, race.Name, class.Name), nil
 	}
 
@@ -185,7 +185,7 @@ Based on the player's preferences, suggest a race and class combination that wou
 		}, err
 	}
 
-	if len(resp.Choices) == 0 {
+	if len(resp.Choices) == 0 || strings.TrimSpace(resp.Choices[0].Message.Content) == "" {
 		return DMChatResponse{
 			Message: "I'd suggest starting with a Human Fighter - it's a solid, versatile choice for any adventurer!",
 		}, fmt.Errorf("no response from LLM")
