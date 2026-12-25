@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -114,5 +115,33 @@ func TestPreferredModelSelection(t *testing.T) {
 				t.Errorf("got %q (local %v), want %q (local %v)", got, usedLocal, tt.want, tt.wantLocal)
 			}
 		})
+	}
+}
+
+func TestZeroTemperatureIsSent(t *testing.T) {
+	var temperature *float64
+	server := newLLMServer(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Temperature *float64 `json:"temperature"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("bad request body: %v", err)
+		}
+		temperature = body.Temperature
+		replyWith("story")(w, r)
+	})
+
+	llm := NewLLMClient(LLMConfig{
+		BaseURL: server.URL, APIKey: "test",
+		LocalEnabled: true, LocalBaseURL: server.URL, PreferredModel: "remote",
+	})
+	for _, useLocal := range []bool{false, true} {
+		temperature = nil
+		if _, _, err := llm.GenerateNarrationWithModel(State{}, nil, "", useLocal); err != nil {
+			t.Fatal(err)
+		}
+		if temperature == nil || *temperature > 0.001 {
+			t.Errorf("useLocal=%v: temperature 0 was not sent", useLocal)
+		}
 	}
 }

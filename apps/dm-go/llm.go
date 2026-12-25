@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -44,7 +45,7 @@ type LocalChatRequest struct {
 	Model       string             `json:"model"`
 	Messages    []LocalChatMessage `json:"messages"`
 	MaxTokens   int                `json:"max_tokens,omitempty"`
-	Temperature float32            `json:"temperature,omitempty"`
+	Temperature float32            `json:"temperature"`
 	Stream      bool               `json:"stream,omitempty"`
 }
 
@@ -79,6 +80,10 @@ func NewLLMClient(config LLMConfig) *LLMClient {
 	openaiConfig.HTTPClient = &http.Client{Timeout: remoteTimeout}
 	if config.BaseURL != "" {
 		openaiConfig.BaseURL = config.BaseURL
+	}
+	if config.Temperature == 0 {
+		// The openai client omits a zero temperature, which means the API's default of 1
+		config.Temperature = math.SmallestNonzeroFloat32
 	}
 
 	return &LLMClient{
