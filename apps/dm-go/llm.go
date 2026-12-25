@@ -68,19 +68,20 @@ type LLMClient struct {
 	config       LLMConfig
 }
 
+// remoteTimeout bounds each remote model request. The openai client has no
+// timeout of its own, so a stalled endpoint would otherwise block forever.
+var remoteTimeout = 60 * time.Second
+
 // NewLLMClient creates a new LLM client
 func NewLLMClient(config LLMConfig) *LLMClient {
-	var remoteClient *openai.Client
+	openaiConfig := openai.DefaultConfig(config.APIKey)
+	openaiConfig.HTTPClient = &http.Client{Timeout: remoteTimeout}
 	if config.BaseURL != "" {
-		openaiConfig := openai.DefaultConfig(config.APIKey)
 		openaiConfig.BaseURL = config.BaseURL
-		remoteClient = openai.NewClientWithConfig(openaiConfig)
-	} else {
-		remoteClient = openai.NewClient(config.APIKey)
 	}
 
 	return &LLMClient{
-		remoteClient: remoteClient,
+		remoteClient: openai.NewClientWithConfig(openaiConfig),
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
