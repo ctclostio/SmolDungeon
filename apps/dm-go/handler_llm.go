@@ -20,7 +20,7 @@ func handleGenerateNarration(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 
-	narration, err := llmClient.GenerateNarrationWithModel(req.State, req.Events, req.Context, req.UseLocal)
+	narration, usedLocal, err := llmClient.GenerateNarrationWithModel(req.State, req.Events, req.Context, req.UseLocal)
 	if err != nil {
 		log.Printf("Narration generation failed: %v", err)
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to generate narration"})
@@ -28,7 +28,7 @@ func handleGenerateNarration(c *fiber.Ctx) error {
 
 	return c.JSON(fiber.Map{
 		"narration": narration,
-		"model":     req.UseLocal && llmClient.config.LocalEnabled,
+		"model":     usedLocal,
 	})
 }
 
@@ -53,7 +53,7 @@ func handleGenerateCombatDescription(c *fiber.Ctx) error {
 		context += fmt.Sprintf(" - %s attacks %s", req.Attacker.Name, req.Target.Name)
 	}
 
-	narration, err := llmClient.GenerateNarrationWithModel(req.State, req.Events, context, req.UseLocal)
+	narration, usedLocal, err := llmClient.GenerateNarrationWithModel(req.State, req.Events, context, req.UseLocal)
 	if err != nil {
 		log.Printf("Combat description generation failed: %v", err)
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to generate combat description"})
@@ -62,6 +62,6 @@ func handleGenerateCombatDescription(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{
 		"description": narration,
 		"action":      req.Action.Kind,
-		"model":       req.UseLocal && llmClient.config.LocalEnabled,
+		"model":       usedLocal,
 	})
 }

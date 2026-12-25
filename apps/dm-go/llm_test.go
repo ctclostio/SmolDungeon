@@ -39,7 +39,7 @@ func TestRemoteModelTimesOut(t *testing.T) {
 
 	done := make(chan string, 1)
 	go func() {
-		narration, _ := llm.GenerateNarrationWithModel(State{}, nil, "", false)
+		narration, _, _ := llm.GenerateNarrationWithModel(State{}, nil, "", false)
 		done <- narration
 	}()
 
@@ -59,7 +59,7 @@ func TestEmptyNarrationFallsBack(t *testing.T) {
 
 	// Remote answers without text: canned narration
 	llm := NewLLMClient(LLMConfig{BaseURL: empty.URL, APIKey: "test"})
-	narration, err := llm.GenerateNarrationWithModel(State{}, nil, "", false)
+	narration, _, err := llm.GenerateNarrationWithModel(State{}, nil, "", false)
 	if err != nil || narration != remoteFallback {
 		t.Errorf("empty remote reply: got %q, %v", narration, err)
 	}
@@ -69,8 +69,50 @@ func TestEmptyNarrationFallsBack(t *testing.T) {
 		BaseURL: remote.URL, APIKey: "test",
 		LocalEnabled: true, LocalBaseURL: empty.URL, PreferredModel: "auto",
 	})
-	narration, err = llm.GenerateNarrationWithModel(State{}, nil, "", true)
+	narration, _, err = llm.GenerateNarrationWithModel(State{}, nil, "", true)
 	if err != nil || narration != "remote story" {
 		t.Errorf("empty local reply: got %q, %v", narration, err)
+	}
+}
+
+func TestPreferredModelSelection(t *testing.T) {
+	local := newLLMServer(t, replyWith("local story"))
+	remote := newLLMServer(t, replyWith("remote story"))
+	broken := newLLMServer(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	})
+
+	tests := []struct {
+		name         string
+		localEnabled bool
+		preferred    string
+		localURL     string
+		useLocal     bool
+		want         string
+		wantLocal    bool
+		wantErr      bool
+	}{
+		{"prefers local", true, "local", local.URL, false, "local story", true, false},
+		{"prefers local but it is down", true, "local", broken.URL, false, "", false, true},
+		{"auto uses local", true, "auto", local.URL, false, "local story", true, false},
+		{"auto falls back to remote", true, "auto", broken.URL, false, "remote story", false, false},
+		{"prefers remote", true, "remote", local.URL, false, "remote story", false, false},
+		{"request asks for local", true, "remote", local.URL, true, "local story", true, false},
+		{"local disabled", false, "auto", local.URL, true, "remote story", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			llm := NewLLMClient(LLMConfig{
+				BaseURL: remote.URL, APIKey: "test",
+				LocalEnabled: tt.localEnabled, LocalBaseURL: tt.localURL, PreferredModel: tt.preferred,
+			})
+			got, usedLocal, err := llm.GenerateNarrationWithModel(State{}, nil, "", tt.useLocal)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tt.want || usedLocal != tt.wantLocal {
+				t.Errorf("got %q (local %v), want %q (local %v)", got, usedLocal, tt.want, tt.wantLocal)
+			}
+		})
 	}
 }
