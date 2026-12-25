@@ -542,3 +542,23 @@ func TestItemFollowedByAnother(t *testing.T) {
 		})
 	}
 }
+
+// TestItemButtonPicksPotion verifies the web "Use Item" button, which sends no
+// item ID, does not spend the turn on an item without an effect
+func TestItemButtonPicksPotion(t *testing.T) {
+	// Item order of the Cleric in skeleton-guards.yaml
+	player := createTestCharacter(true, "Cleric")
+	player.Items = []Item{
+		{ID: "water", Name: "Holy Water", Type: "consumable", Effect: "deal extra damage to undead"},
+		{ID: "potion", Name: "Health Potion", Type: "consumable", Effect: "heal 20 HP"},
+	}
+
+	if action := createActionFromClientAction("item", &player, State{}); action.Item != "potion" {
+		t.Errorf("Expected the potion, got %q", action.Item)
+	}
+
+	player.Items = player.Items[:1]
+	if action := createActionFromClientAction("item", &player, State{}); action.Item != "water" {
+		t.Errorf("Expected the only item, got %q", action.Item)
+	}
+}

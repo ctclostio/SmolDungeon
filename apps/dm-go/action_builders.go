@@ -1,5 +1,7 @@
 package main
 
+import "strings"
+
 func createActionFromClientAction(actionStr string, currentChar *Character, state State) Action {
 	if currentChar == nil {
 		return Action{}
@@ -50,10 +52,18 @@ func createActionFromClientAction(actionStr string, currentChar *Character, stat
 		if len(currentChar.Items) == 0 {
 			return Action{}
 		}
+		// Potions are the only items with an effect (see handleUseItem)
+		item := currentChar.Items[0]
+		for _, candidate := range currentChar.Items {
+			if strings.Contains(candidate.Name, "Potion") {
+				item = candidate
+				break
+			}
+		}
 		return Action{
 			Kind:  "UseItem",
 			Actor: currentChar.ID,
-			Item:  currentChar.Items[0].ID,
+			Item:  item.ID,
 		}
 
 	case "flee":
