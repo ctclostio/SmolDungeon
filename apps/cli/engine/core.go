@@ -362,16 +362,26 @@ func handleAbility(state *State, action Action, rng *SeededRNG, events []Event, 
 			}
 		}
 	case "heal":
+		// Heals the caster unless a living ally is targeted
+		target := character
+		if ally := GetCharacterByID(*state, action.Target); ally != nil && ally.IsPlayer == character.IsPlayer && ally.Stats.HP > 0 {
+			target = ally
+		}
+
 		healAmount := ability.Power + rng.RollD6()
-		character.Stats.HP = int(math.Min(float64(character.Stats.MaxHP), float64(character.Stats.HP+healAmount)))
+		target.Stats.HP = int(math.Min(float64(target.Stats.MaxHP), float64(target.Stats.HP+healAmount)))
 
 		events = append(events, Event{
 			Type:   "heal",
-			Target: character.ID,
+			Target: target.ID,
 			Amount: healAmount,
 		})
 
-		logs = append(logs, fmt.Sprintf("%s uses %s and heals for %d HP!", character.Name, ability.Name, healAmount))
+		if target.ID == character.ID {
+			logs = append(logs, fmt.Sprintf("%s uses %s and heals for %d HP!", character.Name, ability.Name, healAmount))
+		} else {
+			logs = append(logs, fmt.Sprintf("%s uses %s and heals %s for %d HP!", character.Name, ability.Name, target.Name, healAmount))
+		}
 	}
 
 	updatedState := advanceTurn(*state)
