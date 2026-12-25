@@ -60,6 +60,16 @@ func (m GameModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.state.IsComplete {
+			// Only the game over screen is left; wait until it is dismissed
+			switch msg.String() {
+			case "ctrl+c", "q", "enter", " ":
+				m.quitting = true
+				return m, tea.Quit
+			}
+			return m, nil
+		}
+
 		switch msg.String() {
 		case "ctrl+c", "q":
 			// Auto-save on quit if enabled
@@ -124,20 +134,10 @@ func (m GameModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.targetList = nil
 		m.targetIndex = 0
 
-		// Auto-save after each turn
-		if m.autoSave && !m.state.IsComplete {
+		// Auto-save after each turn, including the final state
+		if m.autoSave {
 			saveName := saves.AutoSaveName(m.scenarioName)
 			saves.SaveGame(m.saveDir, saveName, m.scenarioName, m.state, m.logs)
-		}
-
-		// Check if game is over
-		if m.state.IsComplete {
-			// Save final state
-			if m.autoSave {
-				saveName := saves.AutoSaveName(m.scenarioName)
-				saves.SaveGame(m.saveDir, saveName, m.scenarioName, m.state, m.logs)
-			}
-			return m, tea.Quit
 		}
 		return m, nil
 
@@ -238,10 +238,10 @@ func (m GameModel) executeFlee() (tea.Model, tea.Cmd) {
 
 // View renders the UI
 func (m GameModel) View() string {
+	if m.state.IsComplete {
+		return m.renderGameOver()
+	}
 	if m.quitting {
-		if m.state.IsComplete {
-			return m.renderGameOver()
-		}
 		return "Thanks for playing! ⚔️\n"
 	}
 
@@ -442,7 +442,8 @@ func (m GameModel) renderGameOver() string {
 	}
 
 	b.WriteString(RoundStyle.Render(fmt.Sprintf("Battle lasted %d rounds", m.state.Round)) + "\n\n")
-	b.WriteString("Thanks for playing SmolDungeon! ⚔️\n")
+	b.WriteString("Thanks for playing SmolDungeon! ⚔️\n\n")
+	b.WriteString(HelpStyle.Render("Enter/q: Quit") + "\n")
 
 	return b.String()
 }
