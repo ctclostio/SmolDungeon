@@ -23,6 +23,7 @@ type GameModel struct {
 	err          error
 	quitting     bool
 	actionMode   bool // true when selecting action details (like target)
+	resolving    bool // true while an action is being carried out
 	targetList   []engine.Character
 	targetIndex  int
 	scenarioName string
@@ -117,6 +118,9 @@ func (m GameModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case "enter", " ":
+			if m.resolving {
+				return m, nil
+			}
 			if m.actionMode {
 				return m.executeAction()
 			}
@@ -130,6 +134,7 @@ func (m GameModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(m.logs) > 10 {
 			m.logs = m.logs[len(m.logs)-10:]
 		}
+		m.resolving = false
 		m.actionMode = false
 		m.targetList = nil
 		m.targetIndex = 0
@@ -200,6 +205,7 @@ func (m GameModel) executeAction() (tea.Model, tea.Cmd) {
 			Weapon:   weapon.ID,
 		}
 
+		m.resolving = true
 		return m, executeActionCmd(m.state, action)
 	}
 
@@ -218,6 +224,7 @@ func (m GameModel) executeDefend() (tea.Model, tea.Cmd) {
 		Actor: currentChar.ID,
 	}
 
+	m.resolving = true
 	return m, executeActionCmd(m.state, action)
 }
 
@@ -233,6 +240,7 @@ func (m GameModel) executeFlee() (tea.Model, tea.Cmd) {
 		Actor: currentChar.ID,
 	}
 
+	m.resolving = true
 	return m, executeActionCmd(m.state, action)
 }
 

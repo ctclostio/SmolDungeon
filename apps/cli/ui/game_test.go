@@ -69,3 +69,23 @@ func TestGameOverScreenStaysUntilDismissed(t *testing.T) {
 		t.Error("q should leave the game over screen")
 	}
 }
+
+func TestEnterIgnoredWhileActionIsResolving(t *testing.T) {
+	m := NewGameModel(testState(testChar("Hero", true, 1000), testChar("Goblin", false, 1000)), "test", t.TempDir(), false)
+
+	m, _ = send(m, enterKey)       // choose Attack
+	m, first := send(m, enterKey)  // choose the target
+	m, second := send(m, enterKey) // impatient second press
+	if first == nil {
+		t.Fatal("attack was not started")
+	}
+	if second != nil {
+		t.Fatal("a second action was started from the same turn")
+	}
+
+	m, _ = send(m, first())
+	m, _ = send(m, enterKey)
+	if _, cmd := send(m, enterKey); cmd == nil {
+		t.Error("input should work again on the next turn")
+	}
+}
