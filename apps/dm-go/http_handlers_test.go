@@ -98,3 +98,18 @@ func decode(t *testing.T, body string, v interface{}) {
 		t.Fatalf("invalid JSON %q: %v", body, err)
 	}
 }
+
+func TestDemoServerRoutes(t *testing.T) {
+	t.Setenv("SCENARIO_DIR", "../../scenarios")
+	gameService, sessionService, scenarioService = nil, nil, nil
+	app := newDemoApp()
+
+	for _, path := range []string{"/", "/scenarios", "/scenarios-page", "/game/demo-session", "/sessions/demo-session"} {
+		if code, body := send(t, app, "GET", path, "", ""); code != http.StatusOK {
+			t.Errorf("GET %s: status %d, body %s", path, code, body)
+		}
+	}
+	if code, body := send(t, app, "POST", "/sessions", "application/json", `{}`); code != http.StatusOK {
+		t.Errorf("POST /sessions: status %d, body %s", code, body)
+	}
+}
