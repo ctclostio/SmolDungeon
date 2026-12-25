@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -17,6 +19,7 @@ func handleHomePage(c *fiber.Ctx) error {
 	if err != nil {
 		log.Printf("Home template render error: %v", err)
 		// Fallback to simple HTML if templates fail
+		c.Set("Content-Type", "text/html")
 		return c.SendString(`
 <!DOCTYPE html>
 <html>
@@ -68,6 +71,8 @@ func handleScenariosPage(c *fiber.Ctx) error {
 func handleGamePage(c *fiber.Ctx) error {
 	sessionID := c.Params("sessionId")
 
+	defer stateManager.LockSession(sessionID)()
+
 	state, err := sessionService.GetSession(sessionID)
 	if err != nil {
 		return c.Status(404).SendString("Session not found")
@@ -112,6 +117,8 @@ func handleGameAction(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid request"})
 	}
 
+	defer stateManager.LockSession(sessionID)()
+
 	state, err := sessionService.GetSession(sessionID)
 	if err != nil {
 		return c.Status(404).JSON(fiber.Map{"error": "Session not found"})
@@ -124,7 +131,12 @@ func handleGameAction(c *fiber.Ctx) error {
 	}
 
 	// Create action based on request
-	action := createActionFromHTTP(req.Action, currentChar, state)
+	action := createActionFromHTTP(req.Action, actionChoices{
+		Target:  ID(req.Target),
+		Weapon:  ID(req.Weapon),
+		Ability: ID(req.Ability),
+		Item:    ID(req.Item),
+	}, currentChar, state)
 	if action.Kind == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "Unknown action"})
 	}
@@ -177,6 +189,9 @@ func handleStartGame(c *fiber.Ctx) error {
 	scenario, err := LoadScenario(scenarioPath)
 	if err != nil {
 		log.Printf("Failed to load scenario %s: %v", scenarioName, err)
+		if errors.Is(err, os.ErrNotExist) {
+			return c.Status(404).SendString("Scenario not found")
+		}
 		return c.Status(500).SendString("Failed to load scenario")
 	}
 
@@ -210,6 +225,6 @@ func handleStartGame(c *fiber.Ctx) error {
 }
 
 // createActionFromHTTP creates an action from an HTTP request
-func createActionFromHTTP(actionStr string, currentChar *Character, state State) Action {
-	return createActionFromClientAction(actionStr, currentChar, state)
+func createActionFromHTTP(actionStr string, choices actionChoices, currentChar *Character, state State) Action {
+	return createActionWithChoices(actionStr, choices, currentChar, state)
 }

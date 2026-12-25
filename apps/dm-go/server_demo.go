@@ -12,6 +12,8 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/websocket/v2"
+
+	"github.com/smol-dungeon/dm-go/middleware"
 )
 
 // DemoServer runs a simple demo server without SQLite dependencies
@@ -21,6 +23,17 @@ func DemoServer() {
 	fmt.Println("📊 Health check at: http://localhost:3000/health")
 	fmt.Println("🎯 Scenarios at: http://localhost:3000/scenarios")
 
+	app := newDemoApp()
+
+	log.Println("✅ Demo server initialized successfully!")
+	log.Println("🌐 Opening your browser to http://localhost:3000")
+
+	// Start server
+	log.Fatal(app.Listen(":3000"))
+}
+
+// newDemoApp initializes the demo components and returns the configured app
+func newDemoApp() *fiber.App {
 	// Initialize configuration
 	scenarioDir = getEnv("SCENARIO_DIR", "../../scenarios")
 
@@ -45,14 +58,13 @@ func DemoServer() {
 	aiDecisionMaker = NewAIDecisionMaker()
 	log.Printf("✅ Initialized AI decision maker")
 
+	// Initialize the services used by the shared handlers
+	initializeServices()
+
 	// Setup Fiber app
 	app := fiber.New(fiber.Config{
-		ErrorHandler: func(c *fiber.Ctx, err error) error {
-			log.Printf("Error: %v", err)
-			return c.Status(500).JSON(fiber.Map{
-				"error": "Internal server error",
-			})
-		},
+		Immutable:    true, // see setupFiberApp
+		ErrorHandler: middleware.ErrorHandler,
 	})
 
 	// Middleware
@@ -109,11 +121,7 @@ func DemoServer() {
 	// Create a demo session on startup
 	createDemoSession()
 
-	log.Println("✅ Demo server initialized successfully!")
-	log.Println("🌐 Opening your browser to http://localhost:3000")
-
-	// Start server
-	log.Fatal(app.Listen(":3000"))
+	return app
 }
 
 // createDemoSession creates a sample game for immediate testing

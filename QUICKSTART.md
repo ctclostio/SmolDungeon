@@ -8,6 +8,7 @@ SmolDungeon currently ships with two runnable clients:
 ## Prerequisites
 
 - Go 1.21+
+- For the web server: a C compiler such as gcc (the SQLite driver uses cgo)
 - Optional: Node.js/npm if you want to use the root `package.json` shortcuts
 
 ## Web UI

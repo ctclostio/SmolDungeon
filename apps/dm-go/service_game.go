@@ -29,7 +29,10 @@ func NewGameService(
 // ProcessAITurns automatically executes consecutive AI turns until a player turn or game end
 func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolution) Resolution {
 	currentResolution := initialResolution
-	maxAITurns := 10 // Safety limit to prevent infinite loops
+	// Safety limit to prevent infinite loops. One full pass over the turn order
+	// always reaches a living player or ends the combat.
+	maxAITurns := len(initialResolution.State.TurnOrder)
+	turnsProcessed := false
 
 	for i := 0; i < maxAITurns; i++ {
 		// Check if game is complete
@@ -57,6 +60,7 @@ func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolut
 			skipResolution := ApplyAction(currentResolution.State, dummyAction, seed)
 			currentResolution.State = skipResolution.State
 			s.stateManager.SetState(sessionID, skipResolution.State)
+			turnsProcessed = true
 			continue
 		}
 
@@ -69,6 +73,7 @@ func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolut
 		// It's an AI turn - decide and execute action
 		log.Printf("AI turn for %s (HP: %d/%d)", currentChar.Name, currentChar.Stats.HP, currentChar.Stats.MaxHP)
 
+		round := currentResolution.State.Round
 		aiAction := s.aiDecisionMaker.DecideAction(currentResolution.State, currentChar.ID)
 
 		// Generate new seed for AI action
@@ -84,16 +89,11 @@ func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolut
 
 		// Update state in manager
 		s.stateManager.SetState(sessionID, aiResolution.State)
+		turnsProcessed = true
 
 		// Persist AI action
-		if err := s.eventStore.AppendEvents(sessionID, aiResolution.State.Round, aiResolution.Events); err != nil {
+		if err := s.eventStore.AppendEvents(sessionID, round, aiResolution.Events); err != nil {
 			log.Printf("Failed to append AI events: %v", err)
-		}
-
-		if aiResolution.State.Round > currentResolution.State.Round {
-			if err := s.eventStore.SaveSnapshot(sessionID, aiResolution.State.Round, aiResolution.State); err != nil {
-				log.Printf("Failed to save AI snapshot: %v", err)
-			}
 		}
 
 		// Broadcast AI action to WebSocket clients
@@ -103,16 +103,27 @@ func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolut
 		time.Sleep(100 * time.Millisecond)
 	}
 
+	// Snapshot where the AI turns stopped, so a restart resumes on a player
+	// turn (or the finished game) and not on an earlier round.
+	if turnsProcessed {
+		state := currentResolution.State
+		if err := s.eventStore.SaveSnapshot(sessionID, state.Round, state); err != nil {
+			log.Printf("Failed to save AI snapshot: %v", err)
+		}
+	}
+
 	return currentResolution
 }
 
 // PersistResolution saves a resolution to the event store
 func (s *GameService) PersistResolution(sessionID string, resolution Resolution, previousRound int) error {
-	if err := s.eventStore.AppendEvents(sessionID, resolution.State.Round, resolution.Events); err != nil {
+	// The events happened in the round the action was taken in, which may have
+	// ended with it
+	if err := s.eventStore.AppendEvents(sessionID, previousRound, resolution.Events); err != nil {
 		return fmt.Errorf("failed to append events: %w", err)
 	}
 
-	if resolution.State.Round > previousRound {
+	if resolution.State.Round > previousRound || resolution.State.IsComplete {
 		if err := s.eventStore.SaveSnapshot(sessionID, resolution.State.Round, resolution.State); err != nil {
 			return fmt.Errorf("failed to save snapshot: %w", err)
 		}
