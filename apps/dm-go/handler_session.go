@@ -95,10 +95,18 @@ func handleHealthCheck(c *fiber.Ctx) error {
 	})
 }
 
-// handleSessionsOverview returns active sessions count
+// handleSessionsOverview returns how many sessions are still being played and how many are loaded
 func handleSessionsOverview(c *fiber.Ctx) error {
+	states := stateManager.GetAllStates()
+	active := 0
+	for _, state := range states {
+		if !state.IsComplete {
+			active++
+		}
+	}
+
 	return c.JSON(fiber.Map{
-		"activeSessions": stateManager.GetStateCount(),
-		"totalSessions":  stateManager.GetStateCount(),
+		"activeSessions": active,
+		"totalSessions":  len(states),
 	})
 }

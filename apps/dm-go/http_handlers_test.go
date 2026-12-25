@@ -206,3 +206,18 @@ func TestGameActionUsesRequestedChoices(t *testing.T) {
 		t.Errorf("default attack: status %d, first enemy not hit", code)
 	}
 }
+
+func TestSessionsOverviewCountsRunningGames(t *testing.T) {
+	app := newTestApp(t)
+	finished := duelState()
+	finished.IsComplete = true
+	stateManager.SetState("running", duelState())
+	stateManager.SetState("finished", finished)
+
+	var got map[string]int
+	_, body := send(t, app, "GET", "/sessions", "", "")
+	decode(t, body, &got)
+	if got["activeSessions"] != 1 || got["totalSessions"] != 2 {
+		t.Errorf("got %v, want 1 active of 2 total", got)
+	}
+}
