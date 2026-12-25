@@ -71,6 +71,7 @@ func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolut
 		// It's an AI turn - decide and execute action
 		log.Printf("AI turn for %s (HP: %d/%d)", currentChar.Name, currentChar.Stats.HP, currentChar.Stats.MaxHP)
 
+		round := currentResolution.State.Round
 		aiAction := s.aiDecisionMaker.DecideAction(currentResolution.State, currentChar.ID)
 
 		// Generate new seed for AI action
@@ -89,7 +90,7 @@ func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolut
 		turnsProcessed = true
 
 		// Persist AI action
-		if err := s.eventStore.AppendEvents(sessionID, aiResolution.State.Round, aiResolution.Events); err != nil {
+		if err := s.eventStore.AppendEvents(sessionID, round, aiResolution.Events); err != nil {
 			log.Printf("Failed to append AI events: %v", err)
 		}
 
@@ -114,7 +115,9 @@ func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolut
 
 // PersistResolution saves a resolution to the event store
 func (s *GameService) PersistResolution(sessionID string, resolution Resolution, previousRound int) error {
-	if err := s.eventStore.AppendEvents(sessionID, resolution.State.Round, resolution.Events); err != nil {
+	// The events happened in the round the action was taken in, which may have
+	// ended with it
+	if err := s.eventStore.AppendEvents(sessionID, previousRound, resolution.Events); err != nil {
 		return fmt.Errorf("failed to append events: %w", err)
 	}
 

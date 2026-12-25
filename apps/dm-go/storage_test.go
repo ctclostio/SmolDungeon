@@ -107,6 +107,40 @@ func TestPersistResolution_SnapshotsFinishedGame(t *testing.T) {
 	}
 }
 
+func TestGameService_RecordsEventsInTheRoundTheyHappened(t *testing.T) {
+	for name, store := range storesUnderTest(t) {
+		t.Run(name, func(t *testing.T) {
+			enemy := createTestCharacter(false, "Goblin")
+			player := createTestCharacter(true, "Hero")
+			state := newStorageTestState(enemy, player)
+			state.CurrentTurn = 1 // The player's action ends round 1
+			service := NewGameService(store, NewStateManager(), NewAIDecisionMaker())
+
+			player.Items = []Item{{ID: "potion", Name: "Health Potion"}}
+			state.Characters[1] = player
+			resolution := ApplyAction(state, Action{Kind: "UseItem", Actor: player.ID, Item: "potion"}, 1)
+			if len(resolution.Events) == 0 || resolution.State.Round != 2 {
+				t.Fatalf("Expected events and round 2, got %d events and round %d", len(resolution.Events), resolution.State.Round)
+			}
+			if err := service.PersistResolution("s", resolution, state.Round); err != nil {
+				t.Fatalf("Failed to persist resolution: %v", err)
+			}
+
+			// The round 2 snapshot already contains them
+			events, err := store.GetEvents("s", 2)
+			if err != nil {
+				t.Fatalf("Failed to get events: %v", err)
+			}
+			if len(events) != 0 {
+				t.Errorf("Round 1 events were stored under round 2: %+v", events)
+			}
+			if events, _ = store.GetEvents("s", 1); len(events) != len(resolution.Events) {
+				t.Errorf("Expected %d events from round 1, got %d", len(resolution.Events), len(events))
+			}
+		})
+	}
+}
+
 func TestEventStore_GetEventsFiltersSessionAndRound(t *testing.T) {
 	for name, store := range storesUnderTest(t) {
 		t.Run(name, func(t *testing.T) {
