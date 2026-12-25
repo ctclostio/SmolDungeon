@@ -487,7 +487,11 @@ func (m GameModel) renderGameOver() string {
 	var b strings.Builder
 
 	if m.state.Winner != nil {
-		if *m.state.Winner == "player" {
+		if *m.state.Winner == "player" && len(getEnemies(m.state)) > 0 {
+			// A successful flee also counts as a win for the player
+			title := VictoryStyle.Width(m.width).Render("🏃 YOU ESCAPED 🏃")
+			b.WriteString("\n" + title + "\n\n")
+		} else if *m.state.Winner == "player" {
 			title := VictoryStyle.Width(m.width).Render("🎉 VICTORY! 🎉")
 			b.WriteString("\n" + title + "\n\n")
 		} else {

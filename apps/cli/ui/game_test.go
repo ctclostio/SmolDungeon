@@ -178,3 +178,19 @@ func TestSavedLogsAreRestored(t *testing.T) {
 		t.Error("saved combat log is not shown")
 	}
 }
+
+func TestFleeingIsNotShownAsVictory(t *testing.T) {
+	hero := testChar("Hero", true, 1000)
+	hero.Stats.Speed = engine.FleeDC // fleeing always succeeds
+	m := NewGameModel(testState(hero, testChar("Goblin", false, 1000)), "test", t.TempDir(), false)
+	m.cursor = 2 // Flee
+
+	m, cmd := send(m, enterKey)
+	if cmd == nil {
+		t.Fatal("flee was not started")
+	}
+	m, _ = send(m, cmd())
+	if view := m.View(); strings.Contains(view, "VICTORY") || !strings.Contains(view, "ESCAPED") {
+		t.Errorf("fleeing from a living enemy should be shown as an escape:\n%s", view)
+	}
+}
