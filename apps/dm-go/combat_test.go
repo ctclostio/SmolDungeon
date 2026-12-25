@@ -219,45 +219,45 @@ func TestDefendAction(t *testing.T) {
 	}
 }
 
-// TestDefenseBonusDecay verifies that defense bonus resets after turn
+// TestDefenseBonusDecay verifies that the defense bonus covers the enemies' turns
+// and ends when the defender's next turn starts, whatever the base defense
 func TestDefenseBonusDecay(t *testing.T) {
-	player := createTestCharacter(true, "Defender")
-	player.Stats.Defense = 3 // Start with low defense
-	originalDefense := player.Stats.Defense
+	for _, base := range []int{1, 3, 4, 5, 8} {
+		player := createTestCharacter(true, "Defender")
+		player.Stats.Defense = base
+		enemy1 := createTestCharacter(false, "Enemy1")
+		enemy1.Stats.Defense = 9
+		enemy2 := createTestCharacter(false, "Enemy2")
 
-	enemy := createTestCharacter(false, "Enemy")
+		state := State{
+			Round:      1,
+			Characters: []Character{player, enemy1, enemy2},
+			TurnOrder:  []ID{player.ID, enemy1.ID, enemy2.ID},
+		}
+		state.CharacterMap = buildCharacterMap(&state)
 
-	state := CreateInitialState([]Character{player}, []Character{enemy}, 12345)
+		// Two rounds, so a bonus that never ends would add up
+		for round := 0; round < 2; round++ {
+			state = ApplyAction(state, Action{Kind: "Defend", Actor: player.ID}, 12345).State
 
-	// Apply defend action
-	defendAction := Action{
-		Kind:  "Defend",
-		Actor: player.ID,
-	}
+			for _, enemy := range []Character{enemy1, enemy2} {
+				if got := GetCharacterByID(state, player.ID).Stats.Defense; got != base+DefenseBonus {
+					t.Errorf("Base %d: expected defense %d on %s's turn, got %d", base, base+DefenseBonus, enemy.Name, got)
+				}
+				attack := Action{Kind: "Attack", Attacker: enemy.ID, Target: player.ID, Weapon: enemy.Weapons[0].ID}
+				state = ApplyAction(state, attack, 99999).State
+				// Keep the defender alive for both rounds
+				GetCharacterByID(state, player.ID).Stats.HP = player.Stats.MaxHP
+			}
 
-	resolution1 := ApplyAction(state, defendAction, 12345)
-	defender := GetCharacterByID(resolution1.State, player.ID)
+			if got := GetCharacterByID(state, player.ID).Stats.Defense; got != base {
+				t.Errorf("Base %d: expected defense back at %d on the defender's turn, got %d", base, base, got)
+			}
+		}
 
-	// Should have bonus
-	boostedDefense := defender.Stats.Defense
-	if boostedDefense != originalDefense+DefenseBonus {
-		t.Errorf("Expected defense boost to %d, got %d", originalDefense+DefenseBonus, boostedDefense)
-	}
-
-	// Enemy takes a turn
-	enemyAction := Action{
-		Kind:  "Defend",
-		Actor: enemy.ID,
-	}
-
-	resolution2 := ApplyAction(resolution1.State, enemyAction, 12345)
-
-	// After enemy's turn, player's defense should reset (if it exceeded BaseDefenseMax)
-	defender = GetCharacterByID(resolution2.State, player.ID)
-	if originalDefense+DefenseBonus > BaseDefenseMax {
-		// Should have decayed
-		if defender.Stats.Defense > BaseDefenseMax {
-			t.Errorf("Expected defense to decay below %d, got %d", BaseDefenseMax, defender.Stats.Defense)
+		// Nobody loses defense without having defended
+		if got := GetCharacterByID(state, enemy1.ID).Stats.Defense; got != 9 {
+			t.Errorf("Expected the enemy's defense to stay 9, got %d", got)
 		}
 	}
 }

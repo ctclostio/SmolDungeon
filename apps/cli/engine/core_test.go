@@ -24,6 +24,45 @@ func testState(chars ...Character) State {
 	return state
 }
 
+func defend(state State, id ID) State {
+	return ApplyAction(state, Action{Kind: "Defend", Actor: id}, 1).State
+}
+
+func defenseOf(state State, id ID) int {
+	return GetCharacterByID(state, id).Stats.Defense
+}
+
+func TestDefendLastsUntilNextOwnTurn(t *testing.T) {
+	for _, base := range []int{0, 2, 4, 5, 8} {
+		state := testState(testCharacter("hero", true, base), testCharacter("goblin", false, 1), testCharacter("archer", false, 1))
+
+		for round := 1; round <= 3; round++ {
+			state = defend(state, "hero")
+			if got := defenseOf(state, "hero"); got != base+DefenseBonus {
+				t.Errorf("base %d, round %d: defense on goblin's turn = %d, want %d", base, round, got, base+DefenseBonus)
+			}
+			state = defend(state, "goblin")
+			if got := defenseOf(state, "hero"); got != base+DefenseBonus {
+				t.Errorf("base %d, round %d: defense on archer's turn = %d, want %d", base, round, got, base+DefenseBonus)
+			}
+			state = defend(state, "archer")
+			if got := defenseOf(state, "hero"); got != base {
+				t.Errorf("base %d, round %d: defense on own next turn = %d, want %d", base, round, got, base)
+			}
+		}
+	}
+}
+
+func TestHighBaseDefenseDoesNotDecay(t *testing.T) {
+	state := testState(testCharacter("hero", true, 3), testCharacter("knight", false, 9))
+	for i := 0; i < 3; i++ {
+		state = ApplyAction(state, Action{Kind: "Attack", Attacker: "hero", Target: "knight", Weapon: "hero-weapon"}, 1).State
+		if got := defenseOf(state, "knight"); got != 9 {
+			t.Fatalf("knight defense after attack %d = %d, want 9", i+1, got)
+		}
+	}
+}
+
 func TestUseItemAppliesTheUsedItem(t *testing.T) {
 	hero := testCharacter("hero", true, 3)
 	hero.Stats.HP = 1
