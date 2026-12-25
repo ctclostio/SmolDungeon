@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -349,7 +350,13 @@ func (llm *LLMClient) callLocalModel(messages []LocalChatMessage) (string, error
 		return "", fmt.Errorf("no response choices from local model")
 	}
 
-	return localResp.Choices[0].Message.Content, nil
+	// Reasoning models can spend all of max_tokens before writing any answer
+	content := localResp.Choices[0].Message.Content
+	if strings.TrimSpace(content) == "" {
+		return "", fmt.Errorf("empty response from local model")
+	}
+
+	return content, nil
 }
 
 // shouldUseLocalModel determines if we should use the local model
@@ -459,8 +466,8 @@ Create a vivid, dramatic narration of what just happened in this combat encounte
 		return "The battle rages on with intense combat!", nil
 	}
 
-	if len(resp.Choices) == 0 {
-		log.Printf("Remote model returned no choices, using fallback")
+	if len(resp.Choices) == 0 || strings.TrimSpace(resp.Choices[0].Message.Content) == "" {
+		log.Printf("Remote model returned no narration, using fallback")
 		return "The battle rages on with intense combat!", nil
 	}
 
