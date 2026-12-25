@@ -500,7 +500,8 @@
             entry.className = 'log-entry';
             entry.textContent = message;
             logEntries.appendChild(entry);
-            logEntries.scrollTop = logEntries.scrollHeight;
+            const scrollBox = logEntries.closest('.combat-log');
+            scrollBox.scrollTop = scrollBox.scrollHeight;
         }
 
         function addLogEntries(logs) {
