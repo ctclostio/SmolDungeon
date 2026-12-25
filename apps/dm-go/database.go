@@ -162,7 +162,7 @@ func (es *EventStore) GetEvents(sessionID string, fromRound int) ([]Event, error
 func (es *EventStore) GetLatestSnapshot(sessionID string) (*State, error) {
 	var stateData string
 	err := es.db.QueryRow(
-		"SELECT state_data FROM snapshots WHERE session_id = ? ORDER BY round DESC LIMIT 1",
+		"SELECT state_data FROM snapshots WHERE session_id = ? ORDER BY round DESC, id DESC LIMIT 1",
 		sessionID,
 	).Scan(&stateData)
 
@@ -185,7 +185,7 @@ func (es *EventStore) GetLatestSnapshot(sessionID string) (*State, error) {
 func (es *EventStore) GetSnapshotAtRound(sessionID string, round int) (*State, error) {
 	var stateData string
 	err := es.db.QueryRow(
-		"SELECT state_data FROM snapshots WHERE session_id = ? AND round <= ? ORDER BY round DESC LIMIT 1",
+		"SELECT state_data FROM snapshots WHERE session_id = ? AND round <= ? ORDER BY round DESC, id DESC LIMIT 1",
 		sessionID, round,
 	).Scan(&stateData)
 

@@ -99,7 +99,7 @@ func (mes *MemoryEventStore) GetLatestSnapshot(sessionID string) (*State, error)
 	var latest *Snapshot
 	for i := range mes.snapshots {
 		if mes.snapshots[i].SessionID == sessionID {
-			if latest == nil || mes.snapshots[i].Round > latest.Round {
+			if latest == nil || mes.snapshots[i].Round >= latest.Round {
 				latest = &mes.snapshots[i]
 			}
 		}

@@ -30,6 +30,7 @@ func NewGameService(
 func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolution) Resolution {
 	currentResolution := initialResolution
 	maxAITurns := 10 // Safety limit to prevent infinite loops
+	turnsProcessed := false
 
 	for i := 0; i < maxAITurns; i++ {
 		// Check if game is complete
@@ -57,6 +58,7 @@ func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolut
 			skipResolution := ApplyAction(currentResolution.State, dummyAction, seed)
 			currentResolution.State = skipResolution.State
 			s.stateManager.SetState(sessionID, skipResolution.State)
+			turnsProcessed = true
 			continue
 		}
 
@@ -84,16 +86,11 @@ func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolut
 
 		// Update state in manager
 		s.stateManager.SetState(sessionID, aiResolution.State)
+		turnsProcessed = true
 
 		// Persist AI action
 		if err := s.eventStore.AppendEvents(sessionID, aiResolution.State.Round, aiResolution.Events); err != nil {
 			log.Printf("Failed to append AI events: %v", err)
-		}
-
-		if aiResolution.State.Round > currentResolution.State.Round {
-			if err := s.eventStore.SaveSnapshot(sessionID, aiResolution.State.Round, aiResolution.State); err != nil {
-				log.Printf("Failed to save AI snapshot: %v", err)
-			}
 		}
 
 		// Broadcast AI action to WebSocket clients
@@ -101,6 +98,15 @@ func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolut
 
 		// Small delay for better UX (so players can see AI actions)
 		time.Sleep(100 * time.Millisecond)
+	}
+
+	// Snapshot where the AI turns stopped, so a restart resumes on a player
+	// turn (or the finished game) and not on an earlier round.
+	if turnsProcessed {
+		state := currentResolution.State
+		if err := s.eventStore.SaveSnapshot(sessionID, state.Round, state); err != nil {
+			log.Printf("Failed to save AI snapshot: %v", err)
+		}
 	}
 
 	return currentResolution
@@ -112,7 +118,7 @@ func (s *GameService) PersistResolution(sessionID string, resolution Resolution,
 		return fmt.Errorf("failed to append events: %w", err)
 	}
 
-	if resolution.State.Round > previousRound {
+	if resolution.State.Round > previousRound || resolution.State.IsComplete {
 		if err := s.eventStore.SaveSnapshot(sessionID, resolution.State.Round, resolution.State); err != nil {
 			return fmt.Errorf("failed to save snapshot: %w", err)
 		}
