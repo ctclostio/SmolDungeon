@@ -15,7 +15,7 @@ A high-performance Dungeon Master server for SmolDungeon, built with Go and Fibe
 ### Prerequisites
 
 - Go 1.21 or later
-- SQLite3 development libraries
+- A C compiler such as gcc (the SQLite driver uses cgo and bundles SQLite)
 
 ### Installation
 
@@ -34,20 +34,27 @@ go build -o dm-server .
 ./dm-server
 ```
 
-Or use the npm scripts:
+Or use the npm scripts from the repository root:
 ```bash
-pnpm run dev:dm      # Development mode
-pnpm run build:dm    # Build for production
+npm run dev      # Development mode
+npm run build    # Build for production
 ```
 
 ## Configuration
 
-Configure the server using environment variables:
+Configure the server using environment variables. It does not read a `.env` file itself; to use a copy of `.env.example`, load it first:
+
+```bash
+set -a; . ./.env; set +a
+go run .
+```
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `3000` | Server port |
 | `DB_PATH` | `./dm-server.db` | SQLite database path |
+| `SCENARIO_DIR` | `../../scenarios` | Scenario folder, relative to the working directory |
+| `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Allowed browser origins, comma-separated |
 | `LLM_API_KEY` | `dummy-key` | OpenAI API key |
 | `LLM_BASE_URL` | `` | Custom LLM base URL |
 | `LLM_MODEL` | `gpt-3.5-turbo` | LLM model to use |
@@ -65,7 +72,7 @@ Configure the server using environment variables:
 ### Sessions
 
 - `GET /health` - Health check
-- `GET /sessions` - List active sessions
+- `GET /sessions` - Count active sessions
 - `POST /sessions` - Create a new session
 - `GET /sessions/:sessionId` - Get session state
 
