@@ -47,6 +47,15 @@ func NewGameModel(initialState engine.State, scenarioName, saveDir string, autoS
 	}
 }
 
+// WithSavedLogs puts the combat log of a loaded save before the current one
+func (m GameModel) WithSavedLogs(logs []string) GameModel {
+	m.logs = append(append([]string{}, logs...), m.logs...)
+	if len(m.logs) > 10 {
+		m.logs = m.logs[len(m.logs)-10:]
+	}
+	return m
+}
+
 // Init initializes the model
 func (m GameModel) Init() tea.Cmd {
 	return nil

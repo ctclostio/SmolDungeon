@@ -74,7 +74,7 @@ Continue Your Adventure
 	fmt.Scanln()
 
 	// Start Bubble Tea program
-	model := ui.NewGameModel(save.State, save.ScenarioName, saveDir, autoSave)
+	model := ui.NewGameModel(save.State, save.ScenarioName, saveDir, autoSave).WithSavedLogs(save.Logs)
 	p := tea.NewProgram(model, tea.WithAltScreen())
 
 	if _, err := p.Run(); err != nil {

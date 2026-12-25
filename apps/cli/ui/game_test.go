@@ -170,3 +170,11 @@ func TestViewFitsTerminalHeight(t *testing.T) {
 		t.Error("a tall terminal should keep the full panels")
 	}
 }
+
+func TestSavedLogsAreRestored(t *testing.T) {
+	m := NewGameModel(testState(testChar("Hero", true, 1000), testChar("Goblin", false, 1000)), "test", t.TempDir(), false)
+	m = m.WithSavedLogs([]string{"Goblin misses Hero!"})
+	if !strings.Contains(m.View(), "Goblin misses Hero!") {
+		t.Error("saved combat log is not shown")
+	}
+}
