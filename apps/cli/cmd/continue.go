@@ -70,7 +70,7 @@ Continue Your Adventure
 		fmt.Println()
 	}
 
-	fmt.Println("Press any key to continue...")
+	fmt.Println("Press Enter to continue...")
 	fmt.Scanln()
 
 	// Start Bubble Tea program
