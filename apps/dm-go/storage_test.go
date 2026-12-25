@@ -213,3 +213,29 @@ func TestEventStore_ConcurrentSessions(t *testing.T) {
 		})
 	}
 }
+
+func TestNewEventStore_InMemorySharesOneDatabase(t *testing.T) {
+	store, err := NewEventStore("")
+	if err != nil {
+		t.Fatalf("Failed to open in-memory store: %v", err)
+	}
+	defer store.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			if err := store.CreateSession(id, "test"); err != nil {
+				t.Errorf("Failed to create session: %v", err)
+			}
+			if err := store.AppendEvents(id, 1, []Event{{Type: "damage"}}); err != nil {
+				t.Errorf("Failed to append events: %v", err)
+			}
+			if events, err := store.GetEvents(id, 1); err != nil || len(events) != 1 {
+				t.Errorf("Expected 1 event, got %d (%v)", len(events), err)
+			}
+		}(fmt.Sprintf("session-%d", i))
+	}
+	wg.Wait()
+}

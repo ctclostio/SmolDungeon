@@ -28,6 +28,12 @@ func NewEventStore(dbPath string) (*EventStore, error) {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
 
+	// Every connection to :memory: opens its own empty database, so the pool
+	// must keep to a single one
+	if dbPath == ":memory:" {
+		db.SetMaxOpenConns(1)
+	}
+
 	store := &EventStore{db: db}
 
 	if err := store.initSchema(); err != nil {
