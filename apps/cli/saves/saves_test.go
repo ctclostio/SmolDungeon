@@ -36,3 +36,23 @@ func TestSaveGameReplacesFileInsteadOfTruncating(t *testing.T) {
 		t.Errorf("temporary files left behind: %v", entries)
 	}
 }
+
+func TestAutoSaveNameWithScenarioPath(t *testing.T) {
+	dir := t.TempDir()
+	// As in: play --scenario ../../../scenarios/bandit-leader
+	name := AutoSaveName("../../../scenarios/bandit-leader")
+	if err := SaveGame(dir, name, "test", engine.State{Round: 3}, nil); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListSaves(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Name != name {
+		t.Errorf("save %q is not listed: %+v", name, list)
+	}
+
+	if got := AutoSaveName("goblin-ambush"); got != "auto_goblin-ambush" {
+		t.Errorf("AutoSaveName(goblin-ambush) = %q", got)
+	}
+}

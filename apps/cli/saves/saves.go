@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"smoldungeon-cli/engine"
@@ -129,7 +130,8 @@ func DeleteSave(saveDir, name string) error {
 	return nil
 }
 
-// AutoSaveName generates an auto-save name
+// AutoSaveName generates an auto-save name. A scenario may be given as a
+// path, so separators are replaced to keep the save inside the save directory.
 func AutoSaveName(scenarioName string) string {
-	return fmt.Sprintf("auto_%s", scenarioName)
+	return "auto_" + strings.NewReplacer("/", "_", "\\", "_").Replace(scenarioName)
 }
