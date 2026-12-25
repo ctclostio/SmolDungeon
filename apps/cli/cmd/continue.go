@@ -70,11 +70,11 @@ Continue Your Adventure
 		fmt.Println()
 	}
 
-	fmt.Println("Press any key to continue...")
+	fmt.Println("Press Enter to continue...")
 	fmt.Scanln()
 
 	// Start Bubble Tea program
-	model := ui.NewGameModel(save.State, save.ScenarioName, saveDir, autoSave)
+	model := ui.NewGameModel(save.State, save.ScenarioName, saveDir, autoSave).WithSavedLogs(save.Logs)
 	p := tea.NewProgram(model, tea.WithAltScreen())
 
 	if _, err := p.Run(); err != nil {

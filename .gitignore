@@ -15,6 +15,7 @@ build/
 *.exe~
 dm-server
 dm-server-linux
+smoldungeon-cli
 coverage.out
 *.out
 

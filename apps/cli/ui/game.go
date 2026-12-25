@@ -23,6 +23,7 @@ type GameModel struct {
 	err          error
 	quitting     bool
 	actionMode   bool // true when selecting action details (like target)
+	resolving    bool // true while an action is being carried out
 	targetList   []engine.Character
 	targetIndex  int
 	scenarioName string
@@ -46,6 +47,15 @@ func NewGameModel(initialState engine.State, scenarioName, saveDir string, autoS
 	}
 }
 
+// WithSavedLogs puts the combat log of a loaded save before the current one
+func (m GameModel) WithSavedLogs(logs []string) GameModel {
+	m.logs = append(append([]string{}, logs...), m.logs...)
+	if len(m.logs) > 10 {
+		m.logs = m.logs[len(m.logs)-10:]
+	}
+	return m
+}
+
 // Init initializes the model
 func (m GameModel) Init() tea.Cmd {
 	return nil
@@ -60,6 +70,18 @@ func (m GameModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		m.err = nil // Errors stay visible until the next key press
+
+		if m.state.IsComplete {
+			// Only the game over screen is left; wait until it is dismissed
+			switch msg.String() {
+			case "ctrl+c", "q", "enter", " ":
+				m.quitting = true
+				return m, tea.Quit
+			}
+			return m, nil
+		}
+
 		switch msg.String() {
 		case "ctrl+c", "q":
 			// Auto-save on quit if enabled
@@ -107,6 +129,9 @@ func (m GameModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case "enter", " ":
+			if m.resolving {
+				return m, nil
+			}
 			if m.actionMode {
 				return m.executeAction()
 			}
@@ -120,24 +145,17 @@ func (m GameModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(m.logs) > 10 {
 			m.logs = m.logs[len(m.logs)-10:]
 		}
+		m.resolving = false
 		m.actionMode = false
 		m.targetList = nil
 		m.targetIndex = 0
 
-		// Auto-save after each turn
-		if m.autoSave && !m.state.IsComplete {
+		// Auto-save after each turn, including the final state
+		if m.autoSave {
 			saveName := saves.AutoSaveName(m.scenarioName)
-			saves.SaveGame(m.saveDir, saveName, m.scenarioName, m.state, m.logs)
-		}
-
-		// Check if game is over
-		if m.state.IsComplete {
-			// Save final state
-			if m.autoSave {
-				saveName := saves.AutoSaveName(m.scenarioName)
-				saves.SaveGame(m.saveDir, saveName, m.scenarioName, m.state, m.logs)
+			if err := saves.SaveGame(m.saveDir, saveName, m.scenarioName, m.state, m.logs); err != nil {
+				m.err = fmt.Errorf("auto-save failed: %w", err)
 			}
-			return m, tea.Quit
 		}
 		return m, nil
 
@@ -200,6 +218,7 @@ func (m GameModel) executeAction() (tea.Model, tea.Cmd) {
 			Weapon:   weapon.ID,
 		}
 
+		m.resolving = true
 		return m, executeActionCmd(m.state, action)
 	}
 
@@ -218,6 +237,7 @@ func (m GameModel) executeDefend() (tea.Model, tea.Cmd) {
 		Actor: currentChar.ID,
 	}
 
+	m.resolving = true
 	return m, executeActionCmd(m.state, action)
 }
 
@@ -233,18 +253,30 @@ func (m GameModel) executeFlee() (tea.Model, tea.Cmd) {
 		Actor: currentChar.ID,
 	}
 
+	m.resolving = true
 	return m, executeActionCmd(m.state, action)
 }
 
 // View renders the UI
 func (m GameModel) View() string {
+	if m.state.IsComplete {
+		return m.renderGameOver()
+	}
 	if m.quitting {
-		if m.state.IsComplete {
-			return m.renderGameOver()
-		}
 		return "Thanks for playing! ⚔️\n"
 	}
 
+	// Bubble Tea cuts off the top of a view that is too tall, which would
+	// hide the party's health, so fall back to one line per character
+	view := m.renderGame(false)
+	if m.height > 0 && lipgloss.Height(view) > m.height {
+		view = m.renderGame(true)
+	}
+	return view
+}
+
+// renderGame renders the running game, with one line per character if compact
+func (m GameModel) renderGame(compact bool) string {
 	var b strings.Builder
 
 	// Title
@@ -252,7 +284,7 @@ func (m GameModel) View() string {
 	b.WriteString(title + "\n")
 
 	// Game state panels
-	b.WriteString(m.renderCharacters())
+	b.WriteString(m.renderCharacters(compact))
 	b.WriteString("\n")
 
 	// Combat log
@@ -272,7 +304,6 @@ func (m GameModel) View() string {
 	if m.err != nil {
 		b.WriteString("\n")
 		b.WriteString(ErrorMessageStyle.Render(fmt.Sprintf("Error: %v", m.err)))
-		m.err = nil // Clear error after displaying
 	}
 
 	// Help
@@ -282,8 +313,13 @@ func (m GameModel) View() string {
 	return BaseStyle.Render(b.String())
 }
 
-// renderCharacters renders the character panels
-func (m GameModel) renderCharacters() string {
+// renderCharacters renders the character panels, or single lines if compact
+func (m GameModel) renderCharacters(compact bool) string {
+	render := m.renderCharacter
+	if compact {
+		render = m.renderCharacterLine
+	}
+
 	players := getPlayers(m.state)
 	enemies := getEnemies(m.state)
 
@@ -292,7 +328,7 @@ func (m GameModel) renderCharacters() string {
 	// Players section
 	b.WriteString(PlayerNameStyle.Render("🗡️  YOUR PARTY") + "\n")
 	for _, char := range players {
-		b.WriteString(m.renderCharacter(char, true))
+		b.WriteString(render(char, true))
 	}
 
 	b.WriteString("\n")
@@ -300,7 +336,7 @@ func (m GameModel) renderCharacters() string {
 	// Enemies section
 	b.WriteString(EnemyNameStyle.Render("👹 ENEMIES") + "\n")
 	for _, char := range enemies {
-		b.WriteString(m.renderCharacter(char, false))
+		b.WriteString(render(char, false))
 	}
 
 	return b.String()
@@ -354,6 +390,28 @@ func (m GameModel) renderCharacter(char engine.Character, isPlayer bool) string 
 	}
 
 	return panelStyle.Width(m.width-4).Render(content.String()) + "\n"
+}
+
+// renderCharacterLine renders a character on a single line for small terminals
+func (m GameModel) renderCharacterLine(char engine.Character, isPlayer bool) string {
+	nameStyle := PlayerNameStyle
+	if !isPlayer {
+		nameStyle = EnemyNameStyle
+	}
+
+	marker := "  "
+	if currentChar := getCurrentCharacter(m.state); currentChar != nil && char.ID == currentChar.ID {
+		marker = "▶ "
+	}
+
+	return fmt.Sprintf("%s%s %s %s  ATK: %d  DEF: %d\n",
+		marker,
+		nameStyle.Render(char.Name),
+		RenderHealthBar(char.Stats.HP, char.Stats.MaxHP, 10),
+		StatValueStyle.Render(fmt.Sprintf("%d/%d", char.Stats.HP, char.Stats.MaxHP)),
+		char.Stats.Attack,
+		char.Stats.Defense,
+	)
 }
 
 // renderActionMenu renders the action selection menu
@@ -429,7 +487,11 @@ func (m GameModel) renderGameOver() string {
 	var b strings.Builder
 
 	if m.state.Winner != nil {
-		if *m.state.Winner == "player" {
+		if *m.state.Winner == "player" && len(getEnemies(m.state)) > 0 {
+			// A successful flee also counts as a win for the player
+			title := VictoryStyle.Width(m.width).Render("🏃 YOU ESCAPED 🏃")
+			b.WriteString("\n" + title + "\n\n")
+		} else if *m.state.Winner == "player" {
 			title := VictoryStyle.Width(m.width).Render("🎉 VICTORY! 🎉")
 			b.WriteString("\n" + title + "\n\n")
 		} else {
@@ -442,7 +504,8 @@ func (m GameModel) renderGameOver() string {
 	}
 
 	b.WriteString(RoundStyle.Render(fmt.Sprintf("Battle lasted %d rounds", m.state.Round)) + "\n\n")
-	b.WriteString("Thanks for playing SmolDungeon! ⚔️\n")
+	b.WriteString("Thanks for playing SmolDungeon! ⚔️\n\n")
+	b.WriteString(HelpStyle.Render("Enter/q: Quit") + "\n")
 
 	return b.String()
 }
@@ -507,7 +570,8 @@ func resolveAITurns(state engine.State) (engine.State, []string) {
 	aiDecisionMaker := engine.NewAIDecisionMaker()
 	logs := []string{}
 
-	const maxAITurns = 10
+	// The next living player is at most one full turn order away
+	maxAITurns := len(state.TurnOrder)
 	for i := 0; i < maxAITurns; i++ {
 		if state.IsComplete {
 			break
@@ -518,12 +582,12 @@ func resolveAITurns(state engine.State) (engine.State, []string) {
 			break
 		}
 
+		// Pass over defeated characters; the action only moves the turn on
 		if currentChar.Stats.HP <= 0 {
 			resolution := engine.ApplyAction(state, engine.Action{
 				Kind:  "Defend",
 				Actor: currentChar.ID,
 			}, time.Now().UnixNano())
-			logs = append(logs, resolution.Logs...)
 			state = resolution.State
 			continue
 		}
