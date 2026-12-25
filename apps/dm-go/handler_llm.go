@@ -20,7 +20,7 @@ func handleGenerateNarration(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 
-	narration, err := llmClient.GenerateNarrationWithModel(req.State, req.Events, req.Context, req.UseLocal)
+	narration, usedLocal, err := llmClient.GenerateNarrationWithModel(req.State, req.Events, req.Context, req.UseLocal)
 	if err != nil {
 		log.Printf("Narration generation failed: %v", err)
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to generate narration"})
@@ -28,7 +28,7 @@ func handleGenerateNarration(c *fiber.Ctx) error {
 
 	return c.JSON(fiber.Map{
 		"narration": narration,
-		"model":     req.UseLocal && llmClient.config.LocalEnabled,
+		"model":     usedLocal,
 	})
 }
 
@@ -48,12 +48,9 @@ func handleGenerateCombatDescription(c *fiber.Ctx) error {
 	}
 
 	// Create enhanced context for combat description
-	context := fmt.Sprintf("Combat Action: %s", req.Action.Kind)
-	if req.Attacker != nil && req.Target != nil {
-		context += fmt.Sprintf(" - %s attacks %s", req.Attacker.Name, req.Target.Name)
-	}
+	context := combatActionContext(req.Action, req.Attacker, req.Target)
 
-	narration, err := llmClient.GenerateNarrationWithModel(req.State, req.Events, context, req.UseLocal)
+	narration, usedLocal, err := llmClient.GenerateNarrationWithModel(req.State, req.Events, context, req.UseLocal)
 	if err != nil {
 		log.Printf("Combat description generation failed: %v", err)
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to generate combat description"})
@@ -62,6 +59,20 @@ func handleGenerateCombatDescription(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{
 		"description": narration,
 		"action":      req.Action.Kind,
-		"model":       req.UseLocal && llmClient.config.LocalEnabled,
+		"model":       usedLocal,
 	})
+}
+
+// combatActionContext describes the action for the prompt. Only an attack is
+// called one, since abilities and items can also heal the target.
+func combatActionContext(action Action, attacker, target *Character) string {
+	context := fmt.Sprintf("Combat Action: %s", action.Kind)
+	if attacker != nil && target != nil {
+		verb := "targets"
+		if action.Kind == "Attack" {
+			verb = "attacks"
+		}
+		context += fmt.Sprintf(" - %s %s %s", attacker.Name, verb, target.Name)
+	}
+	return context
 }

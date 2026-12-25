@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
+	"strings"
 	"time"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -43,7 +45,7 @@ type LocalChatRequest struct {
 	Model       string             `json:"model"`
 	Messages    []LocalChatMessage `json:"messages"`
 	MaxTokens   int                `json:"max_tokens,omitempty"`
-	Temperature float32            `json:"temperature,omitempty"`
+	Temperature float32            `json:"temperature"`
 	Stream      bool               `json:"stream,omitempty"`
 }
 
@@ -68,19 +70,24 @@ type LLMClient struct {
 	config       LLMConfig
 }
 
+// remoteTimeout bounds each remote model request. The openai client has no
+// timeout of its own, so a stalled endpoint would otherwise block forever.
+var remoteTimeout = 60 * time.Second
+
 // NewLLMClient creates a new LLM client
 func NewLLMClient(config LLMConfig) *LLMClient {
-	var remoteClient *openai.Client
+	openaiConfig := openai.DefaultConfig(config.APIKey)
+	openaiConfig.HTTPClient = &http.Client{Timeout: remoteTimeout}
 	if config.BaseURL != "" {
-		openaiConfig := openai.DefaultConfig(config.APIKey)
 		openaiConfig.BaseURL = config.BaseURL
-		remoteClient = openai.NewClientWithConfig(openaiConfig)
-	} else {
-		remoteClient = openai.NewClient(config.APIKey)
+	}
+	if config.Temperature == 0 {
+		// The openai client omits a zero temperature, which means the API's default of 1
+		config.Temperature = math.SmallestNonzeroFloat32
 	}
 
 	return &LLMClient{
-		remoteClient: remoteClient,
+		remoteClient: openai.NewClientWithConfig(openaiConfig),
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
@@ -348,7 +355,13 @@ func (llm *LLMClient) callLocalModel(messages []LocalChatMessage) (string, error
 		return "", fmt.Errorf("no response choices from local model")
 	}
 
-	return localResp.Choices[0].Message.Content, nil
+	// Reasoning models can spend all of max_tokens before writing any answer
+	content := localResp.Choices[0].Message.Content
+	if strings.TrimSpace(content) == "" {
+		return "", fmt.Errorf("empty response from local model")
+	}
+
+	return content, nil
 }
 
 // shouldUseLocalModel determines if we should use the local model
@@ -370,8 +383,10 @@ func (llm *LLMClient) shouldUseLocalModel() bool {
 	}
 }
 
-// GenerateNarrationWithModel generates narrative text using the appropriate model
-func (llm *LLMClient) GenerateNarrationWithModel(state State, events []string, context string, useLocal bool) (string, error) {
+// GenerateNarrationWithModel generates narrative text using the appropriate model.
+// The local model is used when useLocal is set or the configuration prefers it.
+// The returned bool reports whether the local model wrote the narration.
+func (llm *LLMClient) GenerateNarrationWithModel(state State, events []string, context string, useLocal bool) (string, bool, error) {
 	systemPrompt := `You are a master dungeon master narrating an epic fantasy combat encounter.
 Create vivid, immersive descriptions that bring the battle to life. Focus on:
 - The intensity and drama of combat actions
@@ -418,16 +433,16 @@ Create a vivid, dramatic narration of what just happened in this combat encounte
 	}
 
 	// Try local model first if enabled
-	if useLocal && llm.config.LocalEnabled {
+	if llm.config.LocalEnabled && (useLocal || llm.shouldUseLocalModel()) {
 		localMessages := []LocalChatMessage{
 			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: userPrompt},
 		}
 
 		if narration, err := llm.callLocalModel(localMessages); err == nil {
-			return narration, nil
+			return narration, true, nil
 		} else if llm.config.PreferredModel != "auto" {
-			return "", fmt.Errorf("local model failed: %w", err)
+			return "", false, fmt.Errorf("local model failed: %w", err)
 		}
 		// If auto mode and local fails, fall back to remote
 	}
@@ -455,13 +470,13 @@ Create a vivid, dramatic narration of what just happened in this combat encounte
 	if err != nil {
 		// Log error but return fallback (graceful degradation)
 		log.Printf("Remote model narration failed, using fallback: %v", err)
-		return "The battle rages on with intense combat!", nil
+		return "The battle rages on with intense combat!", false, nil
 	}
 
-	if len(resp.Choices) == 0 {
-		log.Printf("Remote model returned no choices, using fallback")
-		return "The battle rages on with intense combat!", nil
+	if len(resp.Choices) == 0 || strings.TrimSpace(resp.Choices[0].Message.Content) == "" {
+		log.Printf("Remote model returned no narration, using fallback")
+		return "The battle rages on with intense combat!", false, nil
 	}
 
-	return resp.Choices[0].Message.Content, nil
+	return resp.Choices[0].Message.Content, false, nil
 }
