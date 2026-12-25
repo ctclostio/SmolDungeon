@@ -512,6 +512,9 @@
             if (state.winner !== 'player') {
                 return '💀 Defeat! Your party has fallen...';
             }
+            if (state.characters.some(c => !c.isPlayer && c.stats.hp > 0)) {
+                return '🏃 You escaped from combat!';
+            }
             return '🎉 Victory! You have defeated all enemies!';
         }
 
