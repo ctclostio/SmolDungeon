@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"html/template"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -246,5 +247,18 @@ func TestScenarioListIsArrayWhenEmpty(t *testing.T) {
 	scenarioService = NewScenarioService(t.TempDir())
 	if code, body := send(t, app, "GET", "/scenarios", "", ""); code != http.StatusOK || body != "[]" {
 		t.Errorf("status %d, body %s, want []", code, body)
+	}
+}
+
+func TestHomePageFallbackIsHTML(t *testing.T) {
+	app := newTestApp(t)
+	templateEngine = &TemplateEngine{templates: template.New("empty")} // has no home.html
+	resp, err := app.Test(httptest.NewRequest("GET", "/", nil), -1)
+	if err != nil {
+		t.Fatalf("GET /: %v", err)
+	}
+	defer resp.Body.Close()
+	if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+		t.Errorf("fallback page is sent as %q", got)
 	}
 }

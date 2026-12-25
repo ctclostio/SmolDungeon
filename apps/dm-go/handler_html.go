@@ -19,6 +19,7 @@ func handleHomePage(c *fiber.Ctx) error {
 	if err != nil {
 		log.Printf("Home template render error: %v", err)
 		// Fallback to simple HTML if templates fail
+		c.Set("Content-Type", "text/html")
 		return c.SendString(`
 <!DOCTYPE html>
 <html>
