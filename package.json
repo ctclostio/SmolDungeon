@@ -4,7 +4,7 @@
   "description": "High-performance SmolDungeon with Go Fiber backend and CLI client",
   "scripts": {
     "dev": "cd apps/dm-go && go run .",
-    "play": "cd apps/cli && go run .",
+    "play": "cd apps/cli && go run . play",
     "build": "cd apps/dm-go && go build -o dm-server .",
     "build:cli": "cd apps/cli && go build -o smoldungeon-cli .",
     "test": "cd apps/dm-go && go test -v ./..."
