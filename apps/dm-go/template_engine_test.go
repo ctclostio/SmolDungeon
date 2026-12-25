@@ -63,3 +63,15 @@ func TestGamePageWebSocketUsesPageHost(t *testing.T) {
 		t.Error("game page does not build the WebSocket URL from the page's own host")
 	}
 }
+
+func TestGamePageEmbedsStateAsObject(t *testing.T) {
+	state := gamePageTestState()
+	state.Characters[0].Name = "</script><b>"
+	html := renderTestGamePage(t, state)
+	if !strings.Contains(html, `let currentState = {"round":1,`) {
+		t.Error("currentState is not embedded as a JavaScript object literal")
+	}
+	if strings.Contains(html, "</script><b>") {
+		t.Error("character name breaks out of the script block")
+	}
+}

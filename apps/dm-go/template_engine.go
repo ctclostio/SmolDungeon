@@ -49,10 +49,11 @@ func NewTemplateEngine() (*TemplateEngine, error) {
 			}
 			return (hp * 100) / maxHp
 		},
-		"json": func(v interface{}) string {
-			// Simple JSON encoding for template
+		"json": func(v interface{}) template.JS {
+			// template.JS keeps the value an object literal; a plain string would be
+			// quoted into a JS string. json.Marshal escapes <, > and &.
 			data, _ := json.Marshal(v)
-			return string(data)
+			return template.JS(data)
 		},
 	}).ParseFS(templatesFS, "templates/*.html")
 
