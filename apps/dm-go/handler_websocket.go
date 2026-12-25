@@ -103,58 +103,65 @@ func handleWebSocket(c *websocket.Conn) {
 			continue
 		}
 
-		// Get current state
-		state, exists := stateManager.GetState(sessionID)
-		if !exists {
-			client.send(fiber.Map{"error": "Session not found"})
-			continue
-		}
-
-		// Get current character
-		currentChar := GetCurrentCharacter(state)
-		if currentChar == nil {
-			client.send(fiber.Map{"error": "No current character"})
-			continue
-		}
-
-		// Create action based on message
-		action := createActionFromWebSocket(actionStr, currentChar, state)
-		if action.Kind == "" {
-			client.send(fiber.Map{"error": "Unknown action"})
-			continue
-		}
-		if err := validatePlayerAction(state, action); err != nil {
-			client.send(fiber.Map{"error": "Invalid action: " + err.Error()})
-			continue
-		}
-
-		// Apply the action
-		seed := time.Now().UnixNano()
-		resolution := ApplyAction(state, action, seed)
-
-		// Update state
-		newState := resolution.State
-		stateManager.SetState(sessionID, newState)
-
-		// Persist to database
-		if err := gameService.PersistResolution(sessionID, resolution, state.Round); err != nil {
-			log.Printf("Failed to persist resolution: %v", err)
-		}
-
-		log.Printf("Applied action %s for session %s: %s", actionStr, sessionID, strings.Join(resolution.Logs, "; "))
-
-		finalResolution := gameService.ProcessAITurns(sessionID, resolution)
-
-		// Send response back via WebSocket
-		client.send(fiber.Map{
-			"success": true,
-			"logs":    finalResolution.Logs,
-			"state":   finalResolution.State,
-		})
-
-		// Broadcast update to all clients
-		broadcastGameUpdate(sessionID, finalResolution.State)
+		handleWebSocketAction(client, sessionID, actionStr)
 	}
+}
+
+// handleWebSocketAction applies one player action and the AI turns that follow it
+func handleWebSocketAction(client *wsClient, sessionID, actionStr string) {
+	defer stateManager.LockSession(sessionID)()
+
+	// Get current state
+	state, exists := stateManager.GetState(sessionID)
+	if !exists {
+		client.send(fiber.Map{"error": "Session not found"})
+		return
+	}
+
+	// Get current character
+	currentChar := GetCurrentCharacter(state)
+	if currentChar == nil {
+		client.send(fiber.Map{"error": "No current character"})
+		return
+	}
+
+	// Create action based on message
+	action := createActionFromWebSocket(actionStr, currentChar, state)
+	if action.Kind == "" {
+		client.send(fiber.Map{"error": "Unknown action"})
+		return
+	}
+	if err := validatePlayerAction(state, action); err != nil {
+		client.send(fiber.Map{"error": "Invalid action: " + err.Error()})
+		return
+	}
+
+	// Apply the action
+	seed := time.Now().UnixNano()
+	resolution := ApplyAction(state, action, seed)
+
+	// Update state
+	newState := resolution.State
+	stateManager.SetState(sessionID, newState)
+
+	// Persist to database
+	if err := gameService.PersistResolution(sessionID, resolution, state.Round); err != nil {
+		log.Printf("Failed to persist resolution: %v", err)
+	}
+
+	log.Printf("Applied action %s for session %s: %s", actionStr, sessionID, strings.Join(resolution.Logs, "; "))
+
+	finalResolution := gameService.ProcessAITurns(sessionID, resolution)
+
+	// Send response back via WebSocket
+	client.send(fiber.Map{
+		"success": true,
+		"logs":    finalResolution.Logs,
+		"state":   finalResolution.State,
+	})
+
+	// Broadcast update to all clients
+	broadcastGameUpdate(sessionID, finalResolution.State)
 }
 
 // createActionFromWebSocket creates an action from a WebSocket message

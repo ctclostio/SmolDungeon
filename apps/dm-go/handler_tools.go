@@ -99,6 +99,8 @@ func handleApplyAction(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "sessionId is required"})
 	}
 
+	defer stateManager.LockSession(req.SessionID)()
+
 	// Get current state from state manager
 	state, exists := stateManager.GetState(req.SessionID)
 	if !exists {

@@ -111,3 +111,35 @@ func TestFailedWriteClosesClient(t *testing.T) {
 		t.Error("connection should be closed after a failed write")
 	}
 }
+
+func TestWebSocketActionsDoNotOverwriteTurns(t *testing.T) {
+	setupGameActionTest(t)
+	player := createTestCharacter(true, "Hero")
+	player.Stats.HP, player.Stats.MaxHP = 1000, 1000
+	enemy := createTestCharacter(false, "Goblin")
+	enemy.Stats.HP, enemy.Stats.MaxHP = 1000, 1000
+
+	const sessionID = "ws-parallel-actions"
+	stateManager.SetState(sessionID, State{
+		Round:      1,
+		Characters: []Character{player, enemy},
+		TurnOrder:  []ID{player.ID, enemy.ID},
+	})
+
+	// Two tabs of the same game, both acting at once
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		client := registerClient(sessionID, &fakeWSConn{})
+		defer unregisterClient(sessionID, client)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			handleWebSocketAction(client, sessionID, "defend")
+		}()
+	}
+	wg.Wait()
+
+	if state, _ := stateManager.GetState(sessionID); state.Round != 3 {
+		t.Errorf("expected both turns to count and round 3 to start, got round %d", state.Round)
+	}
+}

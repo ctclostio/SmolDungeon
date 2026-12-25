@@ -70,6 +70,8 @@ func handleScenariosPage(c *fiber.Ctx) error {
 func handleGamePage(c *fiber.Ctx) error {
 	sessionID := c.Params("sessionId")
 
+	defer stateManager.LockSession(sessionID)()
+
 	state, err := sessionService.GetSession(sessionID)
 	if err != nil {
 		return c.Status(404).SendString("Session not found")
@@ -113,6 +115,8 @@ func handleGameAction(c *fiber.Ctx) error {
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid request"})
 	}
+
+	defer stateManager.LockSession(sessionID)()
 
 	state, err := sessionService.GetSession(sessionID)
 	if err != nil {
