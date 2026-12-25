@@ -81,3 +81,38 @@ func firstWeaponID(character *Character) ID {
 	}
 	return character.Weapons[0].ID
 }
+
+// actionChoices holds the IDs a client may send along with an action
+type actionChoices struct {
+	Target, Weapon, Ability, Item ID
+}
+
+// createActionWithChoices builds a client action and puts the client's explicit
+// choices in place of the automatic ones. validatePlayerAction checks them.
+func createActionWithChoices(actionStr string, choices actionChoices, currentChar *Character, state State) Action {
+	if currentChar == nil {
+		return Action{}
+	}
+
+	actor := *currentChar
+	if choices.Ability != "" {
+		// Build the action for the requested ability only, as its effect
+		// decides whether there is a target
+		actor.Abilities = nil
+		if ability := findCharacterAbility(currentChar, choices.Ability); ability != nil {
+			actor.Abilities = []Ability{*ability}
+		}
+	}
+	action := createActionFromClientAction(actionStr, &actor, state)
+
+	if choices.Target != "" && (action.Kind == "Attack" || action.Kind == "Ability") {
+		action.Target = choices.Target
+	}
+	if choices.Weapon != "" && action.Kind == "Attack" {
+		action.Weapon = choices.Weapon
+	}
+	if choices.Item != "" && action.Kind == "UseItem" {
+		action.Item = choices.Item
+	}
+	return action
+}

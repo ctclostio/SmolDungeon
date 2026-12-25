@@ -134,12 +134,33 @@ func TestWebSocketActionsDoNotOverwriteTurns(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			handleWebSocketAction(client, sessionID, "defend")
+			handleWebSocketAction(client, sessionID, "defend", actionChoices{})
 		}()
 	}
 	wg.Wait()
 
 	if state, _ := stateManager.GetState(sessionID); state.Round != 3 {
 		t.Errorf("expected both turns to count and round 3 to start, got round %d", state.Round)
+	}
+}
+
+func TestWebSocketActionUsesRequestedTarget(t *testing.T) {
+	setupGameActionTest(t)
+	const sessionID = "ws-choices"
+	stateManager.SetState(sessionID, duelState())
+	client := &wsClient{conn: &fakeWSConn{}}
+
+	handleWebSocketAction(client, sessionID, "attack", actionChoices{Target: "second"})
+	state, _ := stateManager.GetState(sessionID)
+	if hp := GetCharacterByID(state, "first").Stats.HP; hp != 200 {
+		t.Errorf("attack on second damaged first (HP %d)", hp)
+	}
+	if hp := GetCharacterByID(state, "second").Stats.HP; hp >= 200 {
+		t.Error("attack did not damage the requested target")
+	}
+
+	handleWebSocketAction(client, sessionID, "attack", actionChoices{Target: "nobody"})
+	if after, _ := stateManager.GetState(sessionID); after.Round != state.Round {
+		t.Error("an attack on an unknown target should be rejected")
 	}
 }

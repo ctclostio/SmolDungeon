@@ -103,12 +103,21 @@ func handleWebSocket(c *websocket.Conn) {
 			continue
 		}
 
-		handleWebSocketAction(client, sessionID, actionStr)
+		choice := func(key string) ID {
+			id, _ := msg[key].(string)
+			return ID(id)
+		}
+		handleWebSocketAction(client, sessionID, actionStr, actionChoices{
+			Target:  choice("target"),
+			Weapon:  choice("weapon"),
+			Ability: choice("ability"),
+			Item:    choice("item"),
+		})
 	}
 }
 
 // handleWebSocketAction applies one player action and the AI turns that follow it
-func handleWebSocketAction(client *wsClient, sessionID, actionStr string) {
+func handleWebSocketAction(client *wsClient, sessionID, actionStr string, choices actionChoices) {
 	defer stateManager.LockSession(sessionID)()
 
 	// Get current state
@@ -126,7 +135,7 @@ func handleWebSocketAction(client *wsClient, sessionID, actionStr string) {
 	}
 
 	// Create action based on message
-	action := createActionFromWebSocket(actionStr, currentChar, state)
+	action := createActionFromWebSocket(actionStr, choices, currentChar, state)
 	if action.Kind == "" {
 		client.send(fiber.Map{"error": "Unknown action"})
 		return
@@ -165,8 +174,8 @@ func handleWebSocketAction(client *wsClient, sessionID, actionStr string) {
 }
 
 // createActionFromWebSocket creates an action from a WebSocket message
-func createActionFromWebSocket(actionStr string, currentChar *Character, state State) Action {
-	return createActionFromClientAction(actionStr, currentChar, state)
+func createActionFromWebSocket(actionStr string, choices actionChoices, currentChar *Character, state State) Action {
+	return createActionWithChoices(actionStr, choices, currentChar, state)
 }
 
 // broadcastGameUpdate broadcasts game state update to WebSocket clients
