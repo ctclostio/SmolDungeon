@@ -12,6 +12,8 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/websocket/v2"
+
+	"github.com/smol-dungeon/dm-go/middleware"
 )
 
 // DemoServer runs a simple demo server without SQLite dependencies
@@ -61,13 +63,8 @@ func newDemoApp() *fiber.App {
 
 	// Setup Fiber app
 	app := fiber.New(fiber.Config{
-		Immutable: true, // see setupFiberApp
-		ErrorHandler: func(c *fiber.Ctx, err error) error {
-			log.Printf("Error: %v", err)
-			return c.Status(500).JSON(fiber.Map{
-				"error": "Internal server error",
-			})
-		},
+		Immutable:    true, // see setupFiberApp
+		ErrorHandler: middleware.ErrorHandler,
 	})
 
 	// Middleware

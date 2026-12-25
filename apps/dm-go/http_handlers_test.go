@@ -113,3 +113,14 @@ func TestDemoServerRoutes(t *testing.T) {
 		t.Errorf("POST /sessions: status %d, body %s", code, body)
 	}
 }
+
+func TestFrameworkErrorsKeepTheirStatus(t *testing.T) {
+	for name, app := range map[string]*fiber.App{"server": newTestApp(t), "demo": newDemoApp()} {
+		if code, body := send(t, app, "GET", "/no-such-page", "", ""); code != http.StatusNotFound {
+			t.Errorf("%s: unknown path: status %d, body %s", name, code, body)
+		}
+		if code, body := send(t, app, "GET", "/ws/demo-session", "", ""); code != http.StatusUpgradeRequired {
+			t.Errorf("%s: plain GET on websocket route: status %d, body %s", name, code, body)
+		}
+	}
+}
