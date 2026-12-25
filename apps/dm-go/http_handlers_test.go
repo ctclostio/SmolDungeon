@@ -124,3 +124,32 @@ func TestFrameworkErrorsKeepTheirStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestStartingUnknownScenario(t *testing.T) {
+	app := newTestApp(t)
+	const jsonType, formType = "application/json", "application/x-www-form-urlencoded"
+
+	tests := []struct {
+		name, path, contentType, body string
+		want                          int
+	}{
+		{"unknown scenario", "/sessions", jsonType, `{"scenarioName":"no-such"}`, http.StatusNotFound},
+		{"path in scenario name", "/sessions", jsonType, `{"scenarioName":"../secret"}`, http.StatusBadRequest},
+		{"malformed JSON", "/sessions", jsonType, `{"scenarioName":"bandit-leader"`, http.StatusBadRequest},
+		{"wrong field type", "/sessions", jsonType, `{"scenarioName":7}`, http.StatusBadRequest},
+		{"empty body", "/sessions", "", "", http.StatusOK},
+		{"unknown scenario in form", "/game/start", formType, "scenario=no-such", http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		code, body := send(t, app, "POST", tt.path, tt.contentType, tt.body)
+		if code != tt.want {
+			t.Errorf("%s: status %d, want %d (body %.120s)", tt.name, code, tt.want, body)
+		}
+		if strings.Contains(body, ".yaml") {
+			t.Errorf("%s: response exposes a file path: %s", tt.name, body)
+		}
+	}
+	if n := stateManager.GetStateCount(); n != 1 {
+		t.Errorf("%d sessions created, want 1", n)
+	}
+}

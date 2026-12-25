@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -177,6 +179,9 @@ func handleStartGame(c *fiber.Ctx) error {
 	scenario, err := LoadScenario(scenarioPath)
 	if err != nil {
 		log.Printf("Failed to load scenario %s: %v", scenarioName, err)
+		if errors.Is(err, os.ErrNotExist) {
+			return c.Status(404).SendString("Scenario not found")
+		}
 		return c.Status(500).SendString("Failed to load scenario")
 	}
 

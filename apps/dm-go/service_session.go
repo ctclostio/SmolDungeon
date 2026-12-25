@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -9,6 +10,9 @@ import (
 
 	"github.com/google/uuid"
 )
+
+// errInvalidScenarioName is returned for a scenario name that is not a plain file name
+var errInvalidScenarioName = errors.New("invalid scenario name")
 
 // SessionService handles session management business logic
 type SessionService struct {
@@ -39,7 +43,7 @@ func (s *SessionService) CreateSession(scenarioName string) (string, State, erro
 
 	// Validate scenario name to prevent path traversal
 	if strings.Contains(scenarioName, "..") || strings.Contains(scenarioName, "/") || strings.Contains(scenarioName, "\\") {
-		return "", State{}, fmt.Errorf("invalid scenario name")
+		return "", State{}, errInvalidScenarioName
 	}
 
 	// Load scenario
