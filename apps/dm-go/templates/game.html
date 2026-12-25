@@ -274,7 +274,7 @@
 <body>
     <div class="container">
         <div class="header">
-            <h1>⚔️ SmolDungeon - Round {{.State.Round}}</h1>
+            <h1>⚔️ SmolDungeon - Round <span id="round">{{.State.Round}}</span></h1>
             <p>Go-Powered Turn-Based Combat</p>
         </div>
 
@@ -295,6 +295,7 @@
                             {{$char := characterAt $.State.Characters $x $y}}
                             {{if $char}}
                                 <div class="{{renderCharacterClass $char (eq $char.ID (index $.State.TurnOrder $.State.CurrentTurn))}}" 
+                                     data-character-id="{{$char.ID}}"
                                      title="{{$char.Name}} {{formatPosition $char.Position}} - {{formatHealth $char.Stats.HP $char.Stats.MaxHP}} HP">
                                     <div class="character-name">{{$char.Name}}</div>
                                     <div class="character-stats">{{formatHealth $char.Stats.HP $char.Stats.MaxHP}}</div>
@@ -322,8 +323,7 @@
                     {{if .CurrentChar}}{{.CurrentChar.Name}}'s Turn{{else}}Unknown Turn{{end}}
                 </div>
 
-                {{if .IsPlayerTurn}}
-                <div id="action-buttons">
+                <div id="action-buttons"{{if or .State.IsComplete (not .IsPlayerTurn)}} style="display: none;"{{end}}>
                     <div class="action-buttons">
                         <button class="btn btn-attack" onclick="sendAction('attack')">⚔️ Attack</button>
                         <button class="btn btn-defend" onclick="sendAction('defend')">🛡️ Defend</button>
@@ -332,13 +332,12 @@
                         <button class="btn btn-flee" onclick="sendAction('flee')">🏃 Flee</button>
                     </div>
                 </div>
-                {{end}}
 
                 <div class="combat-log">
                     <h3>📜 Combat Log</h3>
                     <div id="log-entries">
                         <div class="log-entry">Combat begins! Round {{.State.Round}}</div>
-                        <div class="log-entry">{{if .IsPlayerTurn}}Your turn to act!{{else}}Enemy is planning their move...{{end}}</div>
+                        <div class="log-entry">{{if .State.IsComplete}}Combat is over.{{else if .IsPlayerTurn}}Your turn to act!{{else}}Enemy is planning their move...{{end}}</div>
                     </div>
                 </div>
             </div>
@@ -351,7 +350,8 @@
         let currentState = {{json .State}};
 
         function connectWebSocket() {
-            const wsUrl = `ws://localhost:3000/ws/${sessionId}`;
+            const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${wsProtocol}//${location.host}/ws/${sessionId}`;
             ws = new WebSocket(wsUrl);
             
             const statusEl = document.getElementById('ws-status');
@@ -363,12 +363,7 @@
             };
             
             ws.onmessage = function(event) {
-                const data = JSON.parse(event.data);
-                if (data.type === 'game_update') {
-                    updateGameState(data.state);
-                } else if (data.type === 'combat_log') {
-                    addLogEntry(data.message);
-                }
+                handleServerMessage(JSON.parse(event.data));
             };
             
             ws.onclose = function() {
@@ -381,6 +376,22 @@
             ws.onerror = function(error) {
                 console.error('WebSocket error:', error);
             };
+        }
+
+        // Broadcasts carry a state; replies to an action carry logs and a state, or an error.
+        function handleServerMessage(data) {
+            if (data.error) {
+                addLogEntry(data.error);
+            }
+            if (data.logs) {
+                addLogEntries(data.logs);
+            }
+            if (data.type === 'combat_log') {
+                addLogEntry(data.message);
+            }
+            if (data.state) {
+                updateGameState(data.state);
+            }
         }
 
         function sendAction(actionType, targetData = {}) {
@@ -397,36 +408,77 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ action: actionType, ...targetData })
                 }).then(response => response.json())
-                  .then(data => {
-                      if (data.success) {
-                          addLogEntries(data.logs);
-                      }
-                  });
+                  .then(handleServerMessage)
+                  .catch(() => addLogEntry('Could not reach the server.'));
             }
         }
 
         function updateGameState(newState) {
+            const justEnded = newState.isComplete && !currentState.isComplete;
             currentState = newState;
-            // Update UI elements based on new state
-            updateTurnIndicator(newState);
-            updateActionButtons(newState);
+            renderState(newState);
             
-            if (newState.isComplete) {
+            if (justEnded) {
                 showGameEnd(newState);
             }
+        }
+
+        function renderState(state) {
+            document.getElementById('round').textContent = state.round;
+            document.title = `SmolDungeon - Round ${state.round}`;
+            updateStatus(state);
+            updateTurnIndicator(state);
+            updateCharacters(state);
+            updateActionButtons(state);
+        }
+
+        function updateStatus(state) {
+            const status = document.querySelector('.status');
+            const currentChar = getCurrentCharacter(state);
+            const isPlayerTurn = !state.isComplete && currentChar && currentChar.isPlayer;
+            status.className = isPlayerTurn ? 'status active' : 'status waiting';
+            if (state.isComplete) {
+                status.textContent = gameEndMessage(state);
+            } else {
+                status.textContent = isPlayerTurn ? '🎯 Your Turn! Take Action!' : '⏳ Waiting for opponent...';
+            }
+        }
+
+        // Same rules as renderCharacterClass and getHealthColor on the server
+        function updateCharacters(state) {
+            const currentChar = getCurrentCharacter(state);
+            document.querySelectorAll('[data-character-id]').forEach(cell => {
+                const character = state.characters.find(c => c.id === cell.dataset.characterId);
+                if (!character) {
+                    return;
+                }
+                const { hp, maxHp } = character.stats;
+                const health = `${hp}/${maxHp}`;
+                const isLow = hp > 0 && hp < Math.floor(maxHp / 3);
+                cell.classList.toggle('current-turn', character === currentChar);
+                cell.classList.toggle('dead', hp === 0);
+                cell.classList.toggle('low-health', isLow);
+                cell.title = `${character.name} (${character.position.x}, ${character.position.y}) - ${health} HP`;
+                cell.querySelector('.character-stats').textContent = health;
+                const fill = cell.querySelector('.health-fill');
+                fill.style.width = (maxHp > 0 ? Math.floor(hp * 100 / maxHp) : 0) + '%';
+                fill.style.backgroundColor = hp === 0 ? '#dc3545' : isLow ? '#ffc107' : '#28a745';
+            });
         }
 
 	        function updateTurnIndicator(state) {
 	            const indicator = document.querySelector('.turn-indicator');
 	            const currentChar = getCurrentCharacter(state);
-	            if (currentChar) {
+	            if (state.isComplete) {
+	                indicator.textContent = 'Combat Over';
+	            } else if (currentChar) {
 	                indicator.textContent = currentChar.name + "'s Turn";
 	            }
 	        }
 
 	        function updateActionButtons(state) {
 	            const currentChar = getCurrentCharacter(state);
-	            const isPlayerTurn = currentChar && currentChar.isPlayer;
+	            const isPlayerTurn = !state.isComplete && currentChar && currentChar.isPlayer;
 	            const actionButtons = document.getElementById('action-buttons');
 	            if (actionButtons) {
 	                actionButtons.style.display = isPlayerTurn ? 'block' : 'none';
@@ -448,20 +500,30 @@
             entry.className = 'log-entry';
             entry.textContent = message;
             logEntries.appendChild(entry);
-            logEntries.scrollTop = logEntries.scrollHeight;
+            const scrollBox = logEntries.closest('.combat-log');
+            scrollBox.scrollTop = scrollBox.scrollHeight;
         }
 
         function addLogEntries(logs) {
             logs.forEach(log => addLogEntry(log));
         }
 
+        function gameEndMessage(state) {
+            if (state.winner !== 'player') {
+                return '💀 Defeat! Your party has fallen...';
+            }
+            if (state.characters.some(c => !c.isPlayer && c.stats.hp > 0)) {
+                return '🏃 You escaped from combat!';
+            }
+            return '🎉 Victory! You have defeated all enemies!';
+        }
+
         function showGameEnd(state) {
-            const winner = state.winner || 'Unknown';
-            const message = winner === 'player' ? '🎉 Victory! You have defeated all enemies!' : '💀 Defeat! Your party has fallen...';
-            setTimeout(() => alert(message), 500);
+            setTimeout(() => alert(gameEndMessage(state)), 500);
         }
 
         // Initialize
+        renderState(currentState);
         connectWebSocket();
         
         // Auto-refresh every 30 seconds as backup

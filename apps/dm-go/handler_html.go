@@ -35,7 +35,7 @@ func handleHomePage(c *fiber.Ctx) error {
         <p style="text-align: center;">Template engine error, but server is running!</p>
         <div style="text-align: center;">
             <a href="/game/demo-session" class="button">🎮 Play Demo Game</a>
-            <a href="/scenarios" class="button">🎯 Choose Scenario</a>
+            <a href="/scenarios-page" class="button">🎯 Choose Scenario</a>
         </div>
     </div>
 </body>
