@@ -29,7 +29,9 @@ func NewGameService(
 // ProcessAITurns automatically executes consecutive AI turns until a player turn or game end
 func (s *GameService) ProcessAITurns(sessionID string, initialResolution Resolution) Resolution {
 	currentResolution := initialResolution
-	maxAITurns := 10 // Safety limit to prevent infinite loops
+	// Safety limit to prevent infinite loops. One full pass over the turn order
+	// always reaches a living player or ends the combat.
+	maxAITurns := len(initialResolution.State.TurnOrder)
 	turnsProcessed := false
 
 	for i := 0; i < maxAITurns; i++ {
