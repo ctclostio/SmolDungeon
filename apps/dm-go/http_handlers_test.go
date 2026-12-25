@@ -221,3 +221,22 @@ func TestSessionsOverviewCountsRunningGames(t *testing.T) {
 		t.Errorf("got %v, want 1 active of 2 total", got)
 	}
 }
+
+func TestCreateCharacterRejectsUnplayableStats(t *testing.T) {
+	app := newTestApp(t)
+	tests := []struct {
+		stats string
+		want  int
+	}{
+		{`{"attack":12}`, http.StatusBadRequest}, // no HP: defeated from the start
+		{`{"hp":-5,"maxHp":10}`, http.StatusBadRequest},
+		{`{"hp":50,"maxHp":10}`, http.StatusBadRequest},
+		{`{"hp":20,"maxHp":20,"attack":3}`, http.StatusOK},
+	}
+	for _, tt := range tests {
+		body := `{"name":"Ada","raceId":"elf","classId":"wizard","backstory":"x","stats":` + tt.stats + `}`
+		if code, resp := send(t, app, "POST", "/characters/create", "application/json", body); code != tt.want {
+			t.Errorf("stats %s: status %d, want %d (body %.120s)", tt.stats, code, tt.want, resp)
+		}
+	}
+}
