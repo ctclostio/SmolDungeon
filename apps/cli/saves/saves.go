@@ -39,8 +39,16 @@ func SaveGame(saveDir, name, scenarioName string, state engine.State, logs []str
 		return fmt.Errorf("failed to marshal save data: %w", err)
 	}
 
+	// Write to a temporary file first so that a failed or interrupted write
+	// can't destroy the previous save
 	savePath := filepath.Join(saveDir, name+".json")
-	if err := os.WriteFile(savePath, data, 0644); err != nil {
+	tmpPath := savePath + ".tmp"
+	err = os.WriteFile(tmpPath, data, 0644)
+	if err == nil {
+		err = os.Rename(tmpPath, savePath)
+	}
+	if err != nil {
+		os.Remove(tmpPath)
 		return fmt.Errorf("failed to write save file: %w", err)
 	}
 
