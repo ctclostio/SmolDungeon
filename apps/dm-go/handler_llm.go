@@ -48,10 +48,7 @@ func handleGenerateCombatDescription(c *fiber.Ctx) error {
 	}
 
 	// Create enhanced context for combat description
-	context := fmt.Sprintf("Combat Action: %s", req.Action.Kind)
-	if req.Attacker != nil && req.Target != nil {
-		context += fmt.Sprintf(" - %s attacks %s", req.Attacker.Name, req.Target.Name)
-	}
+	context := combatActionContext(req.Action, req.Attacker, req.Target)
 
 	narration, usedLocal, err := llmClient.GenerateNarrationWithModel(req.State, req.Events, context, req.UseLocal)
 	if err != nil {
@@ -64,4 +61,18 @@ func handleGenerateCombatDescription(c *fiber.Ctx) error {
 		"action":      req.Action.Kind,
 		"model":       usedLocal,
 	})
+}
+
+// combatActionContext describes the action for the prompt. Only an attack is
+// called one, since abilities and items can also heal the target.
+func combatActionContext(action Action, attacker, target *Character) string {
+	context := fmt.Sprintf("Combat Action: %s", action.Kind)
+	if attacker != nil && target != nil {
+		verb := "targets"
+		if action.Kind == "Attack" {
+			verb = "attacks"
+		}
+		context += fmt.Sprintf(" - %s %s %s", attacker.Name, verb, target.Name)
+	}
+	return context
 }

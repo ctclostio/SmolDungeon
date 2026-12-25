@@ -161,3 +161,17 @@ func TestDMAssistantEmptyReplyFallsBack(t *testing.T) {
 		t.Errorf("backstory: got %q, %v", backstory, err)
 	}
 }
+
+func TestCombatActionContext(t *testing.T) {
+	cleric, fighter := &Character{Name: "Cleric"}, &Character{Name: "Fighter"}
+
+	if got, want := combatActionContext(Action{Kind: "Attack"}, cleric, fighter), "Combat Action: Attack - Cleric attacks Fighter"; got != want {
+		t.Errorf("attack: got %q, want %q", got, want)
+	}
+	if got, want := combatActionContext(Action{Kind: "Ability"}, cleric, fighter), "Combat Action: Ability - Cleric targets Fighter"; got != want {
+		t.Errorf("healing ability: got %q, want %q", got, want)
+	}
+	if got, want := combatActionContext(Action{Kind: "Defend"}, cleric, nil), "Combat Action: Defend"; got != want {
+		t.Errorf("no target: got %q, want %q", got, want)
+	}
+}
