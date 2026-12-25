@@ -3,18 +3,27 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 )
 
 // MemoryEventStore is an in-memory implementation for testing
 type MemoryEventStore struct {
-	events    []Event
+	mu        sync.RWMutex
+	events    []storedEvent
 	snapshots []Snapshot
 	sessions  []Session
 }
 
 // Ensure MemoryEventStore implements EventStoreInterface
 var _ EventStoreInterface = (*MemoryEventStore)(nil)
+
+// storedEvent is an event with the session and round it was appended to
+type storedEvent struct {
+	sessionID string
+	round     int
+	event     Event
+}
 
 // Snapshot represents a game state snapshot
 type Snapshot struct {
@@ -37,7 +46,7 @@ type Session struct {
 // NewMemoryEventStore creates a new in-memory event store
 func NewMemoryEventStore() *MemoryEventStore {
 	return &MemoryEventStore{
-		events:    []Event{},
+		events:    []storedEvent{},
 		snapshots: []Snapshot{},
 		sessions:  []Session{},
 	}
@@ -52,15 +61,21 @@ func (mes *MemoryEventStore) CreateSession(sessionID, name string) error {
 		CreatedAt: time.Now().Unix(),
 		UpdatedAt: time.Now().Unix(),
 	}
+
+	mes.mu.Lock()
+	defer mes.mu.Unlock()
 	mes.sessions = append(mes.sessions, session)
 	return nil
 }
 
 // AppendEvents appends events to a session
 func (mes *MemoryEventStore) AppendEvents(sessionID string, round int, events []Event) error {
+	mes.mu.Lock()
+	defer mes.mu.Unlock()
+
 	for _, event := range events {
 		event.ID = fmt.Sprintf("%s-%d-%d", sessionID, round, len(mes.events))
-		mes.events = append(mes.events, event)
+		mes.events = append(mes.events, storedEvent{sessionID: sessionID, round: round, event: event})
 	}
 	return nil
 }
@@ -71,6 +86,9 @@ func (mes *MemoryEventStore) SaveSnapshot(sessionID string, round int, state Sta
 	if err != nil {
 		return err
 	}
+
+	mes.mu.Lock()
+	defer mes.mu.Unlock()
 
 	snapshot := Snapshot{
 		ID:        len(mes.snapshots),
@@ -85,10 +103,13 @@ func (mes *MemoryEventStore) SaveSnapshot(sessionID string, round int, state Sta
 
 // GetEvents retrieves events for a session from a given round
 func (mes *MemoryEventStore) GetEvents(sessionID string, fromRound int) ([]Event, error) {
+	mes.mu.RLock()
+	defer mes.mu.RUnlock()
+
 	var result []Event
-	for _, event := range mes.events {
-		if event.ID != "" && len(event.ID) > len(sessionID) && event.ID[:len(sessionID)] == sessionID {
-			result = append(result, event)
+	for _, stored := range mes.events {
+		if stored.sessionID == sessionID && stored.round >= fromRound {
+			result = append(result, stored.event)
 		}
 	}
 	return result, nil
@@ -96,9 +117,26 @@ func (mes *MemoryEventStore) GetEvents(sessionID string, fromRound int) ([]Event
 
 // GetLatestSnapshot retrieves the most recent snapshot for a session
 func (mes *MemoryEventStore) GetLatestSnapshot(sessionID string) (*State, error) {
+	return mes.findSnapshot(func(snapshot *Snapshot) bool {
+		return snapshot.SessionID == sessionID
+	})
+}
+
+// GetSnapshotAtRound retrieves the most recent snapshot at or before a specific round
+func (mes *MemoryEventStore) GetSnapshotAtRound(sessionID string, round int) (*State, error) {
+	return mes.findSnapshot(func(snapshot *Snapshot) bool {
+		return snapshot.SessionID == sessionID && snapshot.Round <= round
+	})
+}
+
+// findSnapshot returns the matching snapshot of the highest round, the newest if several share it
+func (mes *MemoryEventStore) findSnapshot(matches func(*Snapshot) bool) (*State, error) {
+	mes.mu.RLock()
+	defer mes.mu.RUnlock()
+
 	var latest *Snapshot
 	for i := range mes.snapshots {
-		if mes.snapshots[i].SessionID == sessionID {
+		if matches(&mes.snapshots[i]) {
 			if latest == nil || mes.snapshots[i].Round >= latest.Round {
 				latest = &mes.snapshots[i]
 			}
@@ -117,22 +155,11 @@ func (mes *MemoryEventStore) GetLatestSnapshot(sessionID string) (*State, error)
 	return &state, nil
 }
 
-// GetSnapshotAtRound retrieves a snapshot at a specific round
-func (mes *MemoryEventStore) GetSnapshotAtRound(sessionID string, round int) (*State, error) {
-	for _, snapshot := range mes.snapshots {
-		if snapshot.SessionID == sessionID && snapshot.Round <= round {
-			var state State
-			if err := json.Unmarshal([]byte(snapshot.StateData), &state); err != nil {
-				return nil, err
-			}
-			return &state, nil
-		}
-	}
-	return nil, nil
-}
-
 // UpdateSessionStatus updates the status of a session
 func (mes *MemoryEventStore) UpdateSessionStatus(sessionID, status string) error {
+	mes.mu.Lock()
+	defer mes.mu.Unlock()
+
 	for i := range mes.sessions {
 		if mes.sessions[i].ID == sessionID {
 			mes.sessions[i].Status = status

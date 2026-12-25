@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -100,6 +102,79 @@ func TestPersistResolution_SnapshotsFinishedGame(t *testing.T) {
 
 			if !latestSnapshot(t, store, "s").IsComplete {
 				t.Error("Finished game would be restored as still running")
+			}
+		})
+	}
+}
+
+func TestEventStore_GetEventsFiltersSessionAndRound(t *testing.T) {
+	for name, store := range storesUnderTest(t) {
+		t.Run(name, func(t *testing.T) {
+			// "demo" is a prefix of the other session's ID
+			store.AppendEvents("demo", 1, []Event{{Type: "damage"}})
+			store.AppendEvents("demo", 2, []Event{{Type: "heal"}})
+			store.AppendEvents("demo-session", 2, []Event{{Type: "flee"}})
+
+			events, err := store.GetEvents("demo", 2)
+			if err != nil {
+				t.Fatalf("Failed to get events: %v", err)
+			}
+			if len(events) != 1 || events[0].Type != "heal" {
+				t.Errorf("Expected only the round 2 event of the session, got %+v", events)
+			}
+		})
+	}
+}
+
+func TestEventStore_GetSnapshotAtRound(t *testing.T) {
+	for name, store := range storesUnderTest(t) {
+		t.Run(name, func(t *testing.T) {
+			for round := 1; round <= 4; round++ {
+				if err := store.SaveSnapshot("s", round, State{Round: round}); err != nil {
+					t.Fatalf("Failed to save snapshot: %v", err)
+				}
+			}
+
+			state, err := store.GetSnapshotAtRound("s", 3)
+			if err != nil || state == nil {
+				t.Fatalf("Failed to get snapshot: %v, %v", state, err)
+			}
+			if state.Round != 3 {
+				t.Errorf("Expected the round 3 snapshot, got round %d", state.Round)
+			}
+		})
+	}
+}
+
+func TestEventStore_ConcurrentSessions(t *testing.T) {
+	for name, store := range storesUnderTest(t) {
+		t.Run(name, func(t *testing.T) {
+			const sessions, rounds = 20, 10
+			var wg sync.WaitGroup
+			for i := 0; i < sessions; i++ {
+				wg.Add(1)
+				go func(id string) {
+					defer wg.Done()
+					for round := 1; round <= rounds; round++ {
+						if err := store.AppendEvents(id, round, []Event{{Type: "damage"}}); err != nil {
+							t.Errorf("Failed to append events: %v", err)
+						}
+						if err := store.SaveSnapshot(id, round, State{Round: round}); err != nil {
+							t.Errorf("Failed to save snapshot: %v", err)
+						}
+					}
+				}(fmt.Sprintf("session-%d-", i))
+			}
+			wg.Wait()
+
+			for i := 0; i < sessions; i++ {
+				id := fmt.Sprintf("session-%d-", i)
+				if events, _ := store.GetEvents(id, 1); len(events) != rounds {
+					t.Errorf("%s: expected %d events, got %d", id, rounds, len(events))
+				}
+				if state := latestSnapshot(t, store, id); state.Round != rounds {
+					t.Errorf("%s: expected round %d, got %d", id, rounds, state.Round)
+				}
 			}
 		})
 	}
