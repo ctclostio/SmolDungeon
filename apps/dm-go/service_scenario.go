@@ -25,7 +25,7 @@ func (s *ScenarioService) GetAvailableScenarios() ([]string, error) {
 		return nil, fmt.Errorf("failed to read scenarios directory: %w", err)
 	}
 
-	var scenarios []string
+	scenarios := []string{} // not nil, so that it encodes as [] in JSON
 	for _, file := range files {
 		if !file.IsDir() && strings.HasSuffix(file.Name(), ".yaml") {
 			scenarios = append(scenarios, strings.TrimSuffix(file.Name(), ".yaml"))

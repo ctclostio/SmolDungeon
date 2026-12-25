@@ -240,3 +240,11 @@ func TestCreateCharacterRejectsUnplayableStats(t *testing.T) {
 		}
 	}
 }
+
+func TestScenarioListIsArrayWhenEmpty(t *testing.T) {
+	app := newTestApp(t)
+	scenarioService = NewScenarioService(t.TempDir())
+	if code, body := send(t, app, "GET", "/scenarios", "", ""); code != http.StatusOK || body != "[]" {
+		t.Errorf("status %d, body %s, want []", code, body)
+	}
+}
