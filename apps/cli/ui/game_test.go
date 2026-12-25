@@ -145,3 +145,28 @@ func TestSaveErrorsAreShownAndCleared(t *testing.T) {
 		t.Error("error is still shown after a successful save")
 	}
 }
+
+func TestViewFitsTerminalHeight(t *testing.T) {
+	m := NewGameModel(testState(
+		testChar("Hero", true, 1000), testChar("Goblin", false, 1000), testChar("Archer", false, 1000),
+	), "test", t.TempDir(), false)
+	for i := 0; i < 5; i++ {
+		m.logs = append(m.logs, "Hero misses Goblin!")
+	}
+
+	m, _ = send(m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	view := m.View()
+	if lines := strings.Count(view, "\n") + 1; lines > 24 {
+		t.Errorf("view is %d lines high on a 24-line terminal", lines)
+	}
+	for _, want := range []string{"Hero", "Goblin", "Archer", "1000/1000", "Attack"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view is missing %q", want)
+		}
+	}
+
+	m, _ = send(m, tea.WindowSizeMsg{Width: 80, Height: 60})
+	if !strings.Contains(m.View(), "Weapon: ") {
+		t.Error("a tall terminal should keep the full panels")
+	}
+}

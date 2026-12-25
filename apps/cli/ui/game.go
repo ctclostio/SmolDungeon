@@ -257,6 +257,17 @@ func (m GameModel) View() string {
 		return "Thanks for playing! ⚔️\n"
 	}
 
+	// Bubble Tea cuts off the top of a view that is too tall, which would
+	// hide the party's health, so fall back to one line per character
+	view := m.renderGame(false)
+	if m.height > 0 && lipgloss.Height(view) > m.height {
+		view = m.renderGame(true)
+	}
+	return view
+}
+
+// renderGame renders the running game, with one line per character if compact
+func (m GameModel) renderGame(compact bool) string {
 	var b strings.Builder
 
 	// Title
@@ -264,7 +275,7 @@ func (m GameModel) View() string {
 	b.WriteString(title + "\n")
 
 	// Game state panels
-	b.WriteString(m.renderCharacters())
+	b.WriteString(m.renderCharacters(compact))
 	b.WriteString("\n")
 
 	// Combat log
@@ -293,8 +304,13 @@ func (m GameModel) View() string {
 	return BaseStyle.Render(b.String())
 }
 
-// renderCharacters renders the character panels
-func (m GameModel) renderCharacters() string {
+// renderCharacters renders the character panels, or single lines if compact
+func (m GameModel) renderCharacters(compact bool) string {
+	render := m.renderCharacter
+	if compact {
+		render = m.renderCharacterLine
+	}
+
 	players := getPlayers(m.state)
 	enemies := getEnemies(m.state)
 
@@ -303,7 +319,7 @@ func (m GameModel) renderCharacters() string {
 	// Players section
 	b.WriteString(PlayerNameStyle.Render("🗡️  YOUR PARTY") + "\n")
 	for _, char := range players {
-		b.WriteString(m.renderCharacter(char, true))
+		b.WriteString(render(char, true))
 	}
 
 	b.WriteString("\n")
@@ -311,7 +327,7 @@ func (m GameModel) renderCharacters() string {
 	// Enemies section
 	b.WriteString(EnemyNameStyle.Render("👹 ENEMIES") + "\n")
 	for _, char := range enemies {
-		b.WriteString(m.renderCharacter(char, false))
+		b.WriteString(render(char, false))
 	}
 
 	return b.String()
@@ -365,6 +381,28 @@ func (m GameModel) renderCharacter(char engine.Character, isPlayer bool) string 
 	}
 
 	return panelStyle.Width(m.width-4).Render(content.String()) + "\n"
+}
+
+// renderCharacterLine renders a character on a single line for small terminals
+func (m GameModel) renderCharacterLine(char engine.Character, isPlayer bool) string {
+	nameStyle := PlayerNameStyle
+	if !isPlayer {
+		nameStyle = EnemyNameStyle
+	}
+
+	marker := "  "
+	if currentChar := getCurrentCharacter(m.state); currentChar != nil && char.ID == currentChar.ID {
+		marker = "▶ "
+	}
+
+	return fmt.Sprintf("%s%s %s %s  ATK: %d  DEF: %d\n",
+		marker,
+		nameStyle.Render(char.Name),
+		RenderHealthBar(char.Stats.HP, char.Stats.MaxHP, 10),
+		StatValueStyle.Render(fmt.Sprintf("%d/%d", char.Stats.HP, char.Stats.MaxHP)),
+		char.Stats.Attack,
+		char.Stats.Defense,
+	)
 }
 
 // renderActionMenu renders the action selection menu
