@@ -3,20 +3,80 @@ package main
 import (
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/websocket/v2"
 )
 
+// wsWriteTimeout bounds a single write, so that a client that stopped reading
+// cannot block the game for everyone else.
+const wsWriteTimeout = 5 * time.Second
+
+// wsConn is the part of *websocket.Conn needed to send messages
+type wsConn interface {
+	WriteJSON(v interface{}) error
+	SetWriteDeadline(t time.Time) error
+	Close() error
+}
+
+// wsClient is one connected client. The WebSocket library allows only one
+// writer at a time and panics otherwise, so all messages must go through send.
+type wsClient struct {
+	mu   sync.Mutex
+	conn wsConn
+}
+
+// send writes a message to the client and closes the connection on failure,
+// which also ends its read loop
+func (wc *wsClient) send(v interface{}) error {
+	wc.mu.Lock()
+	defer wc.mu.Unlock()
+
+	err := wc.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	if err == nil {
+		err = wc.conn.WriteJSON(v)
+	}
+	if err != nil {
+		wc.conn.Close()
+	}
+	return err
+}
+
+// registerClient adds a connection to a session, next to any others it has
+func registerClient(sessionID string, conn wsConn) *wsClient {
+	client := &wsClient{conn: conn}
+
+	clientsMutex.Lock()
+	defer clientsMutex.Unlock()
+	if clients[sessionID] == nil {
+		clients[sessionID] = make(map[*wsClient]struct{})
+	}
+	clients[sessionID][client] = struct{}{}
+	return client
+}
+
+// unregisterClient removes one connection from a session
+func unregisterClient(sessionID string, client *wsClient) {
+	clientsMutex.Lock()
+	defer clientsMutex.Unlock()
+	delete(clients[sessionID], client)
+	if len(clients[sessionID]) == 0 {
+		delete(clients, sessionID)
+	}
+}
+
 // handleWebSocket handles WebSocket connections for real-time game updates
 func handleWebSocket(c *websocket.Conn) {
 	sessionID := c.Params("sessionId")
 
-	// Register client
-	clientsMutex.Lock()
-	clients[sessionID] = c
-	clientsMutex.Unlock()
+	// Register client, clean up on disconnect
+	client := registerClient(sessionID, c)
+	defer func() {
+		unregisterClient(sessionID, client)
+		log.Printf("WebSocket client disconnected for session %s", sessionID)
+	}()
 
 	log.Printf("WebSocket client connected for session %s", sessionID)
 
@@ -46,25 +106,25 @@ func handleWebSocket(c *websocket.Conn) {
 		// Get current state
 		state, exists := stateManager.GetState(sessionID)
 		if !exists {
-			c.WriteJSON(fiber.Map{"error": "Session not found"})
+			client.send(fiber.Map{"error": "Session not found"})
 			continue
 		}
 
 		// Get current character
 		currentChar := GetCurrentCharacter(state)
 		if currentChar == nil {
-			c.WriteJSON(fiber.Map{"error": "No current character"})
+			client.send(fiber.Map{"error": "No current character"})
 			continue
 		}
 
 		// Create action based on message
 		action := createActionFromWebSocket(actionStr, currentChar, state)
 		if action.Kind == "" {
-			c.WriteJSON(fiber.Map{"error": "Unknown action"})
+			client.send(fiber.Map{"error": "Unknown action"})
 			continue
 		}
 		if err := validatePlayerAction(state, action); err != nil {
-			c.WriteJSON(fiber.Map{"error": "Invalid action: " + err.Error()})
+			client.send(fiber.Map{"error": "Invalid action: " + err.Error()})
 			continue
 		}
 
@@ -86,7 +146,7 @@ func handleWebSocket(c *websocket.Conn) {
 		finalResolution := gameService.ProcessAITurns(sessionID, resolution)
 
 		// Send response back via WebSocket
-		c.WriteJSON(fiber.Map{
+		client.send(fiber.Map{
 			"success": true,
 			"logs":    finalResolution.Logs,
 			"state":   finalResolution.State,
@@ -95,13 +155,6 @@ func handleWebSocket(c *websocket.Conn) {
 		// Broadcast update to all clients
 		broadcastGameUpdate(sessionID, finalResolution.State)
 	}
-
-	// Clean up on disconnect
-	clientsMutex.Lock()
-	delete(clients, sessionID)
-	clientsMutex.Unlock()
-
-	log.Printf("WebSocket client disconnected for session %s", sessionID)
 }
 
 // createActionFromWebSocket creates an action from a WebSocket message
@@ -112,11 +165,14 @@ func createActionFromWebSocket(actionStr string, currentChar *Character, state S
 // broadcastGameUpdate broadcasts game state update to WebSocket clients
 func broadcastGameUpdate(sessionID string, state State) {
 	clientsMutex.RLock()
-	conn, exists := clients[sessionID]
+	sessionClients := make([]*wsClient, 0, len(clients[sessionID]))
+	for client := range clients[sessionID] {
+		sessionClients = append(sessionClients, client)
+	}
 	clientsMutex.RUnlock()
 
-	if exists {
-		err := conn.WriteJSON(fiber.Map{
+	for _, client := range sessionClients {
+		err := client.send(fiber.Map{
 			"type":  "game_update",
 			"state": state,
 		})

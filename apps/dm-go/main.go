@@ -8,7 +8,6 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/logger"
-	"github.com/gofiber/websocket/v2"
 
 	"github.com/smol-dungeon/dm-go/middleware"
 )
@@ -28,8 +27,8 @@ var (
 	sessionService  *SessionService
 	scenarioService *ScenarioService
 
-	// WebSocket clients
-	clients      = make(map[string]*websocket.Conn)
+	// WebSocket clients by session (one session can be open in several tabs)
+	clients      = make(map[string]map[*wsClient]struct{})
 	clientsMutex sync.RWMutex
 )
 
