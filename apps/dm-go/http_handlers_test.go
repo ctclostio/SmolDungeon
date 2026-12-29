@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -260,5 +261,34 @@ func TestHomePageFallbackIsHTML(t *testing.T) {
 	defer resp.Body.Close()
 	if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
 		t.Errorf("fallback page is sent as %q", got)
+	}
+}
+
+func TestDemoRestartWaitsForRunningTurn(t *testing.T) {
+	newTestApp(t)
+	app := newDemoApp()
+	const sessionID = "demo-goblin-ambush"
+	stateManager.SetState(sessionID, State{Round: 7})
+
+	unlock := stateManager.LockSession(sessionID) // an enemy turn of the old game
+	restarted := make(chan struct{})
+	go func() {
+		defer close(restarted)
+		req := httptest.NewRequest("POST", "/game/start", strings.NewReader("scenario=goblin-ambush"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if _, err := app.Test(req, -1); err != nil {
+			t.Errorf("restart: %v", err)
+		}
+	}()
+	select {
+	case <-restarted:
+		t.Error("the game was restarted in the middle of a turn, which then overwrites it")
+	case <-time.After(100 * time.Millisecond):
+	}
+	unlock()
+	<-restarted
+
+	if state, _ := stateManager.GetState(sessionID); state.Round != 1 {
+		t.Errorf("expected a new game, got round %d", state.Round)
 	}
 }

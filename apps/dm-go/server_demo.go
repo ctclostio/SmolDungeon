@@ -204,6 +204,8 @@ func handleStartGameDemo(c *fiber.Ctx) error {
 
 	// Create session
 	sessionID := "demo-" + scenarioName
+	// A turn of the previous game of this scenario may still be running
+	defer stateManager.LockSession(sessionID)()
 	stateManager.SetState(sessionID, state)
 
 	// Save to memory store
