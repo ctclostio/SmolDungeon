@@ -53,6 +53,12 @@ Configure the server using environment variables:
 | `LLM_MODEL` | `gpt-3.5-turbo` | LLM model to use |
 | `LLM_MAX_TOKENS` | `150` | Max tokens for LLM responses |
 | `LLM_TEMPERATURE` | `0.7` | LLM temperature setting |
+| `LLM_LOCAL_ENABLED` | `false` | Allow a local OpenAI-compatible model for narration |
+| `LLM_LOCAL_BASE_URL` | `http://localhost:8000/v1` | Local model base URL |
+| `LLM_LOCAL_MODEL` | `gpt-oss-20b` | Local model to use |
+| `LLM_LOCAL_MAX_TOKENS` | `200` | Max tokens for local responses |
+| `LLM_LOCAL_TEMPERATURE` | `0.8` | Local temperature setting |
+| `LLM_PREFERRED_MODEL` | `auto` | `local`, `remote`, or `auto` (local first, remote if it fails) |
 
 ## API Endpoints
 
