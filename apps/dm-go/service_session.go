@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -9,6 +10,9 @@ import (
 
 	"github.com/google/uuid"
 )
+
+// errInvalidScenarioName is returned for a scenario name that is not a plain file name
+var errInvalidScenarioName = errors.New("invalid scenario name")
 
 // SessionService handles session management business logic
 type SessionService struct {
@@ -39,7 +43,7 @@ func (s *SessionService) CreateSession(scenarioName string) (string, State, erro
 
 	// Validate scenario name to prevent path traversal
 	if strings.Contains(scenarioName, "..") || strings.Contains(scenarioName, "/") || strings.Contains(scenarioName, "\\") {
-		return "", State{}, fmt.Errorf("invalid scenario name")
+		return "", State{}, errInvalidScenarioName
 	}
 
 	// Load scenario
@@ -54,13 +58,13 @@ func (s *SessionService) CreateSession(scenarioName string) (string, State, erro
 	seed := time.Now().UnixNano()
 	state := ConvertScenarioToState(scenario, seed)
 
-	// Store state
-	s.stateManager.SetState(sessionID, state)
-
 	// Persist to database
 	if err := s.eventStore.CreateSession(sessionID, scenario.Name); err != nil {
 		return "", State{}, fmt.Errorf("failed to create session: %w", err)
 	}
+
+	// Store state only once the session exists, so a failure leaves nothing behind
+	s.stateManager.SetState(sessionID, state)
 
 	if err := s.eventStore.SaveSnapshot(sessionID, state.Round, state); err != nil {
 		log.Printf("Failed to save initial snapshot: %v", err)

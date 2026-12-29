@@ -12,13 +12,14 @@ SmolDungeon Go is a clean, fast implementation of SmolDungeon featuring:
 
 ### Prerequisites
 - Go 1.21+
+- A C compiler such as gcc (the SQLite driver uses cgo)
 
 ### Run the Server
 ```bash
 # Development mode
-go run ./apps/dm-go
+cd apps/dm-go && go run .
 
-# Or use npm script
+# Or use npm script from the repository root
 npm run dev
 ```
 
@@ -45,7 +46,7 @@ smol-dungeon-go/
 
 ### Core Endpoints
 - `GET /health` - Server health check
-- `GET /sessions` - List active sessions
+- `GET /sessions` - Count active sessions
 - `POST /sessions` - Create new session
 - `GET /sessions/:id` - Get session state
 
@@ -96,7 +97,7 @@ Test the API directly:
 # Health check
 curl http://localhost:3000/health
 
-# List sessions
+# Count sessions
 curl http://localhost:3000/sessions
 ```
 

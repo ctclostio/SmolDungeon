@@ -284,7 +284,9 @@ This is appropriate for a **first encounter tutorial**. Later encounters can be 
 
 ---
 
-## Alternative Scenarios Created
+## Alternative Scenario Ideas
+
+These two files are not in the repository.
 
 ### Tutorial Version (1v1)
 **File:** `scenarios/goblin-ambush-tutorial.yaml`

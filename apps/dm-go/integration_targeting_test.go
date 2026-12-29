@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -139,5 +141,63 @@ func TestIntegration_PublicEndpointRejectsEnemyTurn(t *testing.T) {
 	}
 	if updatedPlayer.Stats.HP != player.Stats.HP {
 		t.Fatalf("Rejected enemy action should not damage player: %d -> %d", player.Stats.HP, updatedPlayer.Stats.HP)
+	}
+}
+
+func TestIntegration_ConcurrentRequestsDoNotOverwriteTurns(t *testing.T) {
+	app := setupGameActionTest(t)
+	app.Get("/game/:sessionId", handleGamePage)
+
+	player := createTestCharacter(true, "TestPlayer")
+	player.Stats.HP, player.Stats.MaxHP = 1000, 1000
+	enemy := createTestCharacter(false, "TestEnemy")
+	enemy.Stats.HP, enemy.Stats.MaxHP = 1000, 1000
+	state := State{
+		Round:      1,
+		Characters: []Character{player, enemy},
+		TurnOrder:  []ID{player.ID, enemy.ID},
+	}
+	state.CharacterMap = buildCharacterMap(&state)
+
+	sessionID := "test-concurrent"
+	stateManager.SetState(sessionID, state)
+
+	// Double clicks, and page loads while the enemy is taking its turn
+	var wg sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest("POST", "/game/"+sessionID+"/action", strings.NewReader(`{"action":"attack"}`))
+			req.Header.Set("Content-Type", "application/json")
+			app.Test(req, -1)
+		}()
+		go func() {
+			defer wg.Done()
+			time.Sleep(50 * time.Millisecond)
+			app.Test(httptest.NewRequest("GET", "/game/"+sessionID, nil), -1)
+		}()
+	}
+	wg.Wait()
+
+	// Every recorded hit must still be in the state
+	events, err := eventStore.GetEvents(sessionID, 1)
+	if err != nil {
+		t.Fatalf("Failed to get events: %v", err)
+	}
+	damage := map[ID]int{}
+	for _, event := range events {
+		if event.Type == "damage" {
+			damage[event.Target] += event.Amount
+		}
+	}
+	final, _ := stateManager.GetState(sessionID)
+	for _, char := range final.Characters {
+		if lost := 1000 - char.Stats.HP; lost != damage[char.ID] {
+			t.Errorf("%s lost %d HP, but %d damage was recorded", char.Name, lost, damage[char.ID])
+		}
+	}
+	if final.Round != 6 {
+		t.Errorf("Expected 5 attacks to end in round 6, got round %d", final.Round)
 	}
 }

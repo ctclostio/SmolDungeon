@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"log"
+	"os"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -13,16 +15,24 @@ func handleCreateSession(c *fiber.Ctx) error {
 		ScenarioName string `json:"scenarioName"`
 	}
 
-	if err := c.BodyParser(&req); err != nil {
-		// Allow empty body
-		req.ScenarioName = ""
+	// Allow empty body
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&req); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": "Invalid request body"})
+		}
 	}
 
 	// Use session service to create session
 	sessionID, state, err := sessionService.CreateSession(req.ScenarioName)
 	if err != nil {
 		log.Printf("Failed to create session: %v", err)
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		switch {
+		case errors.Is(err, errInvalidScenarioName):
+			return c.Status(400).JSON(fiber.Map{"error": "Invalid scenario name"})
+		case errors.Is(err, os.ErrNotExist):
+			return c.Status(404).JSON(fiber.Map{"error": "Scenario not found"})
+		}
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to create session"})
 	}
 
 	// If the game starts with an AI turn, process it immediately
@@ -85,10 +95,18 @@ func handleHealthCheck(c *fiber.Ctx) error {
 	})
 }
 
-// handleSessionsOverview returns active sessions count
+// handleSessionsOverview returns how many sessions are still being played and how many are loaded
 func handleSessionsOverview(c *fiber.Ctx) error {
+	states := stateManager.GetAllStates()
+	active := 0
+	for _, state := range states {
+		if !state.IsComplete {
+			active++
+		}
+	}
+
 	return c.JSON(fiber.Map{
-		"activeSessions": stateManager.GetStateCount(),
-		"totalSessions":  stateManager.GetStateCount(),
+		"activeSessions": active,
+		"totalSessions":  len(states),
 	})
 }

@@ -41,6 +41,9 @@ func handleCreateCharacter(c *fiber.Ctx) error {
 	if req.ClassID == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "Class selection is required"})
 	}
+	if req.Stats != nil && (req.Stats.HP <= 0 || req.Stats.HP > req.Stats.MaxHP) {
+		return c.Status(400).JSON(fiber.Map{"error": "Custom stats need hp above 0 and no higher than maxHp"})
+	}
 
 	// Get race and class
 	race := dmAssistant.GetRaceByID(req.RaceID)
