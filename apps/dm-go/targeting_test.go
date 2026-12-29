@@ -122,41 +122,75 @@ func TestPlayerTargetsEnemy(t *testing.T) {
 	}
 }
 
-// TestEnemyCannotTargetOtherEnemy verifies the bug is fixed
+// TestEnemyCannotTargetOtherEnemy verifies that target selection never picks
+// the enemy's own side. ApplyAction accepts any target, so the AI and the
+// client action builder are what keep enemies from hitting each other.
 func TestEnemyCannotTargetOtherEnemy(t *testing.T) {
-	// Create one player and two enemies
 	player := createTestCharacter(true, "Player")
 	enemy1 := createTestCharacter(false, "Enemy1")
 	enemy2 := createTestCharacter(false, "Enemy2")
 
+	// Make the other enemy the most tempting target: nearly dead, high attack
+	enemy2.Stats.HP = 1
+	enemy2.Stats.Attack = 99
+
 	state := State{
 		Round:       1,
-		Characters:  []Character{player, enemy1, enemy2},
+		Characters:  []Character{enemy1, enemy2, player},
 		TurnOrder:   []ID{enemy1.ID, player.ID, enemy2.ID},
 		CurrentTurn: 0, // Enemy1's turn
 		IsComplete:  false,
 	}
 	state.CharacterMap = buildCharacterMap(&state)
 
-	// Try to make enemy1 attack enemy2 (this should not happen in the game logic)
-	action := Action{
-		Kind:     "Attack",
-		Attacker: enemy1.ID,
-		Target:   enemy2.ID, // Wrong target - enemy attacking enemy
-		Weapon:   enemy1.Weapons[0].ID,
+	ai := NewAIDecisionMaker()
+
+	// With an ability ready
+	action := ai.DecideAction(state, enemy1.ID)
+	if action.Target != player.ID {
+		t.Errorf("AI %s should target the player, got %q", action.Kind, action.Target)
 	}
 
-	resolution := ApplyAction(state, action, 12345)
+	// With the ability on cooldown, so it attacks
+	GetCharacterByID(state, enemy1.ID).AbilityCooldowns[string(enemy1.Abilities[0].ID)] = 1
+	action = ai.DecideAction(state, enemy1.ID)
+	if action.Kind != "Attack" || action.Target != player.ID {
+		t.Errorf("AI should attack the player, got %s on %q", action.Kind, action.Target)
+	}
 
-	// The action will still process (core.go doesn't validate target team)
-	// but in handleGameAction in main.go, the target selection should
-	// NEVER select another enemy when it's an enemy's turn
+	for _, kind := range []string{"attack", "ability"} {
+		action = createActionFromClientAction(kind, GetCharacterByID(state, enemy2.ID), state)
+		if action.Target != player.ID {
+			t.Errorf("%s built for an enemy should target the player, got %q", kind, action.Target)
+		}
+	}
+}
 
-	// This test documents that the core game logic allows any target,
-	// but the web handler should do proper target selection
-	t.Log("Core game logic processes any target, web handler must select correct team")
+// TestPublicActionRejectsWrongTeam verifies that a player cannot attack an ally
+func TestPublicActionRejectsWrongTeam(t *testing.T) {
+	player := createTestCharacter(true, "Player")
+	ally := createTestCharacter(true, "Ally")
+	enemy := createTestCharacter(false, "Enemy")
 
-	if len(resolution.Events) > 0 {
-		t.Log("Attack was processed (core logic doesn't validate team targeting)")
+	state := State{
+		Round:      1,
+		Characters: []Character{player, ally, enemy},
+		TurnOrder:  []ID{player.ID, ally.ID, enemy.ID},
+	}
+	state.CharacterMap = buildCharacterMap(&state)
+
+	action := Action{
+		Kind:     "Attack",
+		Attacker: player.ID,
+		Target:   ally.ID,
+		Weapon:   player.Weapons[0].ID,
+	}
+	if err := validatePlayerAction(state, action); err == nil {
+		t.Error("Attack on an ally should be rejected")
+	}
+
+	action.Target = enemy.ID
+	if err := validatePlayerAction(state, action); err != nil {
+		t.Errorf("Attack on an enemy should be accepted: %v", err)
 	}
 }

@@ -371,7 +371,6 @@ func TestFleeAction(t *testing.T) {
 
 	resolution := ApplyAction(state, action, 12345)
 
-	// Check if flee succeeded or failed
 	hasFlee := false
 	for _, event := range resolution.Events {
 		if event.Type == "flee" {
@@ -379,29 +378,22 @@ func TestFleeAction(t *testing.T) {
 		}
 	}
 
-	if hasFlee {
-		t.Log("Flee succeeded")
-		// Combat should be complete
-		if !resolution.State.IsComplete {
-			t.Error("Combat should be complete after successful flee")
-		}
-		// Winner should be set
-		if resolution.State.Winner == nil {
-			t.Error("Winner should be set after flee")
-		}
-	} else {
-		t.Log("Flee failed")
-		// Combat should continue
-		if resolution.State.IsComplete {
-			t.Error("Combat should not be complete after failed flee")
-		}
+	// d20 + 20 always reaches FleeDC
+	if !hasFlee {
+		t.Fatal("Flee should always succeed with speed 20")
+	}
+	if !resolution.State.IsComplete {
+		t.Error("Combat should be complete after successful flee")
+	}
+	if resolution.State.Winner == nil {
+		t.Error("Winner should be set after flee")
 	}
 }
 
 // TestFleeWithLowSpeed verifies flee can fail
 func TestFleeWithLowSpeed(t *testing.T) {
 	player := createTestCharacter(true, "Player")
-	player.Stats.Speed = 0 // Very low speed
+	player.Stats.Speed = 0 // Needs a roll of FleeDC or more
 
 	enemy := createTestCharacter(false, "Enemy")
 
@@ -412,20 +404,33 @@ func TestFleeWithLowSpeed(t *testing.T) {
 		Actor: player.ID,
 	}
 
-	resolution := ApplyAction(state, action, 99999)
+	escaped, failed := 0, 0
+	for seed := int64(1); seed <= 100; seed++ {
+		resolution := ApplyAction(state, action, seed)
 
-	// With very low speed, flee should fail (most of the time)
-	hasFlee := false
-	for _, event := range resolution.Events {
-		if event.Type == "flee" {
-			hasFlee = true
+		hasFlee := false
+		for _, event := range resolution.Events {
+			if event.Type == "flee" {
+				hasFlee = true
+			}
+		}
+		if resolution.State.IsComplete != hasFlee {
+			t.Errorf("Seed %d: flee event %v but combat complete %v", seed, hasFlee, resolution.State.IsComplete)
+		}
+
+		if hasFlee {
+			escaped++
+		} else {
+			failed++
+			if resolution.State.CurrentTurn == state.CurrentTurn {
+				t.Errorf("Seed %d: failed flee should still use the turn", seed)
+			}
 		}
 	}
 
-	if !hasFlee {
-		t.Log("Flee failed as expected with low speed")
-	} else {
-		t.Log("Flee succeeded (rare with low speed)")
+	// Succeeds on 15-20, so about 30% of the time
+	if escaped == 0 || failed <= escaped {
+		t.Errorf("Expected flee to fail more often than not with speed 0, got %d escapes and %d failures", escaped, failed)
 	}
 }
 
@@ -435,8 +440,8 @@ func TestStateMutationSafety(t *testing.T) {
 	enemy := createTestCharacter(false, "Enemy")
 
 	originalState := CreateInitialState([]Character{player}, []Character{enemy}, 12345)
-	originalHP := originalState.Characters[0].Stats.HP
 	originalRound := originalState.Round
+	originalTurn := originalState.CurrentTurn
 
 	action := Action{
 		Kind:     "Attack",
@@ -447,18 +452,22 @@ func TestStateMutationSafety(t *testing.T) {
 
 	resolution := ApplyAction(originalState, action, 12345)
 
-	// Original state should be unchanged
-	if originalState.Characters[0].Stats.HP != originalHP {
-		t.Error("Original state was mutated (HP changed)")
+	// The attack must have changed the new state, or this test proves nothing
+	if GetCharacterByID(resolution.State, enemy.ID).Stats.HP == enemy.Stats.HP {
+		t.Fatal("Expected the attack to damage the enemy")
 	}
-	if originalState.Round != originalRound {
-		t.Error("Original state was mutated (Round changed)")
+	if resolution.State.CurrentTurn == originalTurn {
+		t.Error("Turn should advance in the new state")
 	}
 
-	// New state should be different
-	if resolution.State.Round == originalRound && resolution.State.CurrentTurn == originalState.CurrentTurn {
-		// Turn should have advanced
-		t.Log("Turn advanced in new state")
+	// Original state should be unchanged, the attacked enemy included
+	for _, before := range []Character{player, enemy} {
+		if hp := GetCharacterByID(originalState, before.ID).Stats.HP; hp != before.Stats.HP {
+			t.Errorf("Original state was mutated (%s HP changed from %d to %d)", before.Name, before.Stats.HP, hp)
+		}
+	}
+	if originalState.Round != originalRound || originalState.CurrentTurn != originalTurn {
+		t.Error("Original state was mutated (turn changed)")
 	}
 }
 

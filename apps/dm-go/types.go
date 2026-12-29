@@ -63,6 +63,7 @@ type Character struct {
 	Items            []Item         `json:"items"`
 	AbilityCooldowns map[string]int `json:"abilityCooldowns"`
 	IsPlayer         bool           `json:"isPlayer"`
+	DefendBonus      int            `json:"defendBonus,omitempty"` // Part of Stats.Defense that ends at the character's next turn
 }
 
 // Action represents a game action

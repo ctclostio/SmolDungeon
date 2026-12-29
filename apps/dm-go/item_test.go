@@ -458,7 +458,7 @@ func TestNonPotionItem(t *testing.T) {
 
 	// HP should be unchanged
 	if user.Stats.HP != initialHP {
-		t.Logf("HP changed from %d to %d (non-potion has no effect)", initialHP, user.Stats.HP)
+		t.Errorf("Non-potion should not change HP, went from %d to %d", initialHP, user.Stats.HP)
 	}
 }
 
@@ -498,5 +498,67 @@ func TestItemUsageAdvancesTurn(t *testing.T) {
 	// Turn should advance
 	if resolution.State.CurrentTurn == initialTurn {
 		t.Error("Turn should advance after using item")
+	}
+}
+
+// TestItemFollowedByAnother verifies the used item, not the one after it in the
+// inventory, decides the effect and the item_used event
+func TestItemFollowedByAnother(t *testing.T) {
+	potion := Item{ID: "potion", Name: "Health Potion", Type: "consumable", Effect: "heal 20 HP"}
+	vial := Item{ID: "vial", Name: "Poison Vial", Type: "consumable", Effect: "coat weapon with poison"}
+
+	tests := []struct {
+		name     string
+		items    []Item
+		wantHeal bool
+	}{
+		{"potion before other item", []Item{potion, vial}, true},
+		{"other item before potion", []Item{vial, potion}, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			player := createTestCharacter(true, "Player")
+			player.Stats.HP = 1
+			player.Items = tt.items
+			enemy := createTestCharacter(false, "Enemy")
+			state := CreateInitialState([]Character{player}, []Character{enemy}, 12345)
+
+			used, kept := tt.items[0].ID, tt.items[1].ID
+			resolution := ApplyAction(state, Action{Kind: "UseItem", Actor: player.ID, Item: used}, 12345)
+
+			for _, event := range resolution.Events {
+				if event.Type == "item_used" && event.Item != used {
+					t.Errorf("Expected item_used for %s, got %s", used, event.Item)
+				}
+			}
+			user := GetCharacterByID(resolution.State, player.ID)
+			if healed := user.Stats.HP > 1; healed != tt.wantHeal {
+				t.Errorf("Expected healed=%v, HP is %d", tt.wantHeal, user.Stats.HP)
+			}
+			if len(user.Items) != 1 || user.Items[0].ID != kept {
+				t.Errorf("Expected only %s left, got %v", kept, user.Items)
+			}
+		})
+	}
+}
+
+// TestItemButtonPicksPotion verifies the web "Use Item" button, which sends no
+// item ID, does not spend the turn on an item without an effect
+func TestItemButtonPicksPotion(t *testing.T) {
+	// Item order of the Cleric in skeleton-guards.yaml
+	player := createTestCharacter(true, "Cleric")
+	player.Items = []Item{
+		{ID: "water", Name: "Holy Water", Type: "consumable", Effect: "deal extra damage to undead"},
+		{ID: "potion", Name: "Health Potion", Type: "consumable", Effect: "heal 20 HP"},
+	}
+
+	if action := createActionFromClientAction("item", &player, State{}); action.Item != "potion" {
+		t.Errorf("Expected the potion, got %q", action.Item)
+	}
+
+	player.Items = player.Items[:1]
+	if action := createActionFromClientAction("item", &player, State{}); action.Item != "water" {
+		t.Errorf("Expected the only item, got %q", action.Item)
 	}
 }

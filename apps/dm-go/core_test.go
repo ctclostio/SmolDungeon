@@ -220,7 +220,7 @@ func TestDefenseReset(t *testing.T) {
 	}
 
 	// Defense should be reset
-	if newPlayer.Stats.Defense > 5 {
+	if newPlayer.Stats.Defense != player.Stats.Defense {
 		t.Errorf("Expected defense to be reset to base value, got %d", newPlayer.Stats.Defense)
 	}
 }

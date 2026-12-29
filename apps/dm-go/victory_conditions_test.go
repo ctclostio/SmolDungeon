@@ -435,19 +435,21 @@ func TestFleeVictory(t *testing.T) {
 		}
 	}
 
-	if hasFlee {
-		// Combat should be complete
-		if !resolution.State.IsComplete {
-			t.Error("Combat should be complete after successful flee")
-		}
+	if !hasFlee {
+		t.Fatal("Flee should always succeed with speed 50")
+	}
 
-		// Winner should be player (flee = escape = win)
-		if resolution.State.Winner == nil {
-			t.Error("Winner should be set after flee")
-		}
-		if *resolution.State.Winner != "player" {
-			t.Errorf("Expected player to win on flee, got %s", *resolution.State.Winner)
-		}
+	// Combat should be complete
+	if !resolution.State.IsComplete {
+		t.Error("Combat should be complete after successful flee")
+	}
+
+	// Winner should be player (flee = escape = win)
+	if resolution.State.Winner == nil {
+		t.Fatal("Winner should be set after flee")
+	}
+	if *resolution.State.Winner != "player" {
+		t.Errorf("Expected player to win on flee, got %s", *resolution.State.Winner)
 	}
 }
 

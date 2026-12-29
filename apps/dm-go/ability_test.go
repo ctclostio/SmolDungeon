@@ -278,3 +278,51 @@ func TestAbilityCooldownDecreases(t *testing.T) {
 
 	t.Logf("✅ Cooldown decrease test passed! Cooldown: 3→%d", updatedPlayer.AbilityCooldowns[abilityKey])
 }
+
+// TestAbilityHealTarget verifies a heal goes to the targeted ally, which
+// validatePlayerAction accepts, and otherwise to the caster
+func TestAbilityHealTarget(t *testing.T) {
+	cleric := createTestCharacter(true, "Cleric")
+	cleric.Stats.HP = 5
+	cleric.Abilities = []Ability{{ID: "heal", Name: "Healing Light", Cooldown: 3, Effect: "heal", Power: 12}}
+	fighter := createTestCharacter(true, "Fighter")
+	fighter.Stats.HP = 5
+	enemy := createTestCharacter(false, "Enemy")
+	enemy.Stats.HP = 5
+
+	state := State{
+		Round:      1,
+		Characters: []Character{cleric, fighter, enemy},
+		TurnOrder:  []ID{cleric.ID, fighter.ID, enemy.ID},
+	}
+	state.CharacterMap = buildCharacterMap(&state)
+
+	tests := []struct {
+		name   string
+		target ID
+		healed ID
+	}{
+		{"ally", fighter.ID, fighter.ID},
+		{"self", cleric.ID, cleric.ID},
+		{"no target", "", cleric.ID},
+		{"opponent", enemy.ID, cleric.ID},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			action := Action{Kind: "Ability", Actor: cleric.ID, Ability: "heal", Target: tt.target}
+			resolution := ApplyAction(state, action, 12345)
+
+			for _, char := range resolution.State.Characters {
+				if healed := char.Stats.HP > 5; healed != (char.ID == tt.healed) {
+					t.Errorf("%s: unexpected HP %d", char.Name, char.Stats.HP)
+				}
+			}
+			for _, event := range resolution.Events {
+				if event.Type == "heal" && event.Target != tt.healed {
+					t.Errorf("Heal event names the wrong target")
+				}
+			}
+		})
+	}
+}
