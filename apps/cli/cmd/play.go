@@ -60,7 +60,7 @@ Turn-Based Combat Adventure
 	initialState := engine.ConvertScenarioToState(scenario, seed)
 
 	fmt.Println("✅ Game ready!")
-	fmt.Println("Press any key to begin...")
+	fmt.Println("Press Enter to begin...")
 	fmt.Scanln()
 
 	// Start Bubble Tea program

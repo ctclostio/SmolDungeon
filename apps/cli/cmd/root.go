@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -32,6 +34,10 @@ All game data is stored locally - no internet connection needed!`,
 
 // Execute runs the root command
 func Execute() {
+	// The enemy AI logs its decisions; on stderr they would be printed over
+	// the game screen
+	log.SetOutput(io.Discard)
+
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

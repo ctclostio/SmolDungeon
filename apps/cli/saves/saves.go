@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"smoldungeon-cli/engine"
@@ -39,8 +40,16 @@ func SaveGame(saveDir, name, scenarioName string, state engine.State, logs []str
 		return fmt.Errorf("failed to marshal save data: %w", err)
 	}
 
+	// Write to a temporary file first so that a failed or interrupted write
+	// can't destroy the previous save
 	savePath := filepath.Join(saveDir, name+".json")
-	if err := os.WriteFile(savePath, data, 0644); err != nil {
+	tmpPath := savePath + ".tmp"
+	err = os.WriteFile(tmpPath, data, 0644)
+	if err == nil {
+		err = os.Rename(tmpPath, savePath)
+	}
+	if err != nil {
+		os.Remove(tmpPath)
 		return fmt.Errorf("failed to write save file: %w", err)
 	}
 
@@ -121,7 +130,8 @@ func DeleteSave(saveDir, name string) error {
 	return nil
 }
 
-// AutoSaveName generates an auto-save name
+// AutoSaveName generates an auto-save name. A scenario may be given as a
+// path, so separators are replaced to keep the save inside the save directory.
 func AutoSaveName(scenarioName string) string {
-	return fmt.Sprintf("auto_%s", scenarioName)
+	return "auto_" + strings.NewReplacer("/", "_", "\\", "_").Replace(scenarioName)
 }
