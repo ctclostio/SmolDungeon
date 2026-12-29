@@ -112,6 +112,64 @@ func TestFailedWriteClosesClient(t *testing.T) {
 	}
 }
 
+// pooledWSConn becomes unusable when its handler returns, like the real connection
+type pooledWSConn struct {
+	*fakeWSConn
+}
+
+func TestSendAfterDisconnectIsRefused(t *testing.T) {
+	const sessionID = "ws-closed-tab"
+	conn := &pooledWSConn{&fakeWSConn{}}
+	client := registerClient(sessionID, conn)
+
+	// A broadcast picked this client just before its tab was closed
+	unregisterClient(sessionID, client)
+	conn.fakeWSConn = nil
+
+	defer func() {
+		if r := recover(); r != nil {
+			t.Errorf("send used a connection that was given back: %v", r)
+		}
+	}()
+	if err := client.send("update"); err == nil {
+		t.Error("expected an error when sending to a closed tab")
+	}
+}
+
+func TestTabsClosingDuringBroadcasts(t *testing.T) {
+	const sessionID = "ws-closing-tabs"
+	stop := make(chan struct{})
+	var tabs, broadcasts sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		broadcasts.Add(1)
+		go func() {
+			defer broadcasts.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					broadcastGameUpdate(sessionID, State{Round: 1})
+				}
+			}
+		}()
+		tabs.Add(1)
+		go func() {
+			defer tabs.Done()
+			for j := 0; j < 50; j++ {
+				conn := &pooledWSConn{&fakeWSConn{}}
+				client := registerClient(sessionID, conn)
+				time.Sleep(time.Millisecond)
+				unregisterClient(sessionID, client)
+				conn.fakeWSConn = nil // a broadcast still using it now crashes
+			}
+		}()
+	}
+	tabs.Wait()
+	close(stop)
+	broadcasts.Wait()
+}
+
 func TestWebSocketActionsDoNotOverwriteTurns(t *testing.T) {
 	setupGameActionTest(t)
 	player := createTestCharacter(true, "Hero")

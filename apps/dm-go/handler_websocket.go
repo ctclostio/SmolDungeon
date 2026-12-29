@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -14,6 +15,8 @@ import (
 // cannot block the game for everyone else.
 const wsWriteTimeout = 5 * time.Second
 
+var errClientDisconnected = errors.New("client disconnected")
+
 // wsConn is the part of *websocket.Conn needed to send messages
 type wsConn interface {
 	WriteJSON(v interface{}) error
@@ -25,7 +28,7 @@ type wsConn interface {
 // writer at a time and panics otherwise, so all messages must go through send.
 type wsClient struct {
 	mu   sync.Mutex
-	conn wsConn
+	conn wsConn // nil once the client has disconnected
 }
 
 // send writes a message to the client and closes the connection on failure,
@@ -34,6 +37,9 @@ func (wc *wsClient) send(v interface{}) error {
 	wc.mu.Lock()
 	defer wc.mu.Unlock()
 
+	if wc.conn == nil {
+		return errClientDisconnected
+	}
 	err := wc.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 	if err == nil {
 		err = wc.conn.WriteJSON(v)
@@ -57,14 +63,20 @@ func registerClient(sessionID string, conn wsConn) *wsClient {
 	return client
 }
 
-// unregisterClient removes one connection from a session
+// unregisterClient removes one connection from a session. The WebSocket library
+// reuses the connection once its handler returns, while a broadcast may still
+// hold the client, so this also waits for a running write and prevents later ones.
 func unregisterClient(sessionID string, client *wsClient) {
 	clientsMutex.Lock()
-	defer clientsMutex.Unlock()
 	delete(clients[sessionID], client)
 	if len(clients[sessionID]) == 0 {
 		delete(clients, sessionID)
 	}
+	clientsMutex.Unlock()
+
+	client.mu.Lock()
+	client.conn = nil
+	client.mu.Unlock()
 }
 
 // handleWebSocket handles WebSocket connections for real-time game updates
